@@ -1,0 +1,70 @@
+{
+  "crisis": {
+    "id": "crs_hingna_001",
+    "requestingUnitId": "unit_vidarbha_pack_01",
+    "requestedSku": "SKF-6205-2RS",
+    "partDescription": "Deep Groove Ball Bearing 25x52x15mm Sealed",
+    "category": "BEARING",
+    "hourlyDowntimeCostInr": 25000,
+    "oemLeadTimeHours": 72,
+    "status": "OPEN",
+    "createdAt": "2026-12-18T08:00:00.000Z",
+    "resolvedAt": null
+  },
+  "options": [
+    {
+      "tier": 2,
+      "unit": {
+        "id": "unit_nagpur_agro_14",
+        "name": "Nagpur Agro & Dal Mills (Unit 14)",
+        "type": "FACTORY",
+        "zone": "HINGNA_MIDC",
+        "lat": 21.1124,
+        "lng": 78.9812,
+        "trustScore": 94
+      },
+      "matchedSku": "FAG-6205-2RSR",
+      "partName": "FAG Deep Groove Ball Bearing 25x52x15mm",
+      "brand": "FAG",
+      "distanceKm": 1.6,
+      "etaMinutes": 35,
+      "partCostInr": 650,
+      "bountyInr": 150,
+      "totalCrisisCostInr": 15383,
+      "oemWaitCostInr": 1800650,
+      "savingsInr": 1785267,
+      "confidenceScore": 0.82,
+      "equivalenceNote": "Drop-in equivalent: same 25mm bore, 52mm OD, 15mm width, dual rubber seal"
+    },
+    {
+      "tier": 3,
+      "unit": {
+        "id": "unit_hingna_cnc_02",
+        "name": "Shree Ganesh Precision CNC & Lathe",
+        "type": "CNC_WORKSHOP",
+        "zone": "HINGNA_MIDC",
+        "lat": 21.1195,
+        "lng": 78.9744,
+        "trustScore": 88
+      },
+      "matchedSku": "CUSTOM-SLEEVE-6205",
+      "partName": "Emergency Bronze Bush / Housing Adapter",
+      "brand": "CUSTOM_CNC",
+      "distanceKm": 2.4,
+      "etaMinutes": 210,
+      "partCostInr": 1800,
+      "bountyInr": 0,
+      "totalCrisisCostInr": 89300,
+      "oemWaitCostInr": 1801800,
+      "savingsInr": 1712500,
+      "confidenceScore": 0.95,
+      "equivalenceNote": "Temporary CNC machined sleeve fallback until OEM bearing arrives"
+    }
+  ],
+  "summary": {
+    "exactMatches": 0,
+    "equivalentMatches": 1,
+    "fabricationMatches": 1,
+    "bestSavingsInr": 1785267
+  }
+}

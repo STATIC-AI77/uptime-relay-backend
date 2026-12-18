@@ -1,0 +1,41 @@
+{
+  "unitId": "unit_nagpur_agro_14",
+  "sourceType": "HANDWRITTEN_REGISTER",
+  "extractedCount": 2,
+  "items": [
+    {
+      "id": "gi_001",
+      "unitId": "unit_nagpur_agro_14",
+      "sku": "FAG 6205 2RSR",
+      "normalizedSku": "FAG-6205-2RSR",
+      "partName": "FAG Deep Groove Ball Bearing 25x52x15mm",
+      "brand": "FAG",
+      "category": "BEARING",
+      "estimatedQtyMin": 1,
+      "estimatedQtyMax": 2,
+      "confidenceScore": 0.82,
+      "lastPurchasedAt": "2026-09-14T00:00:00.000Z",
+      "sourceType": "HANDWRITTEN_REGISTER",
+      "rawSnippet": "6 nos FAG 6205-2RSR bearing - 14/09",
+      "unitPriceInr": 650,
+      "createdAt": "2026-12-18T08:00:00.000Z"
+    },
+    {
+      "id": "gi_002",
+      "unitId": "unit_nagpur_agro_14",
+      "sku": "Fenner B52",
+      "normalizedSku": "FENNER-B52",
+      "partName": "Fenner Classic V-Belt B52",
+      "brand": "FENNER",
+      "category": "V_BELT",
+      "estimatedQtyMin": 2,
+      "estimatedQtyMax": 4,
+      "confidenceScore": 0.76,
+      "lastPurchasedAt": "2026-10-02T00:00:00.000Z",
+      "sourceType": "HANDWRITTEN_REGISTER",
+      "rawSnippet": "B52 belt x4 Fenner",
+      "unitPriceInr": 420,
+      "createdAt": "2026-12-18T08:00:00.000Z"
+    }
+  ]
+}

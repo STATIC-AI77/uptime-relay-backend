@@ -1,0 +1,23 @@
+{
+  "verified": true,
+  "message": "Verified — Cleared for MIDC Exit",
+  "gatePass": {
+    "id": "rgp_001",
+    "swapId": "swp_001",
+    "rgpNumber": "RGP-NGP-2026-0042",
+    "fromUnitId": "unit_nagpur_agro_14",
+    "fromUnitName": "Nagpur Agro & Dal Mills (Unit 14)",
+    "fromGstin": "27AABCN1234F1Z5",
+    "toUnitId": "unit_vidarbha_pack_01",
+    "toUnitName": "Vidarbha Packaging Pvt Ltd",
+    "toGstin": "27AAACV5678K1Z2",
+    "sku": "FAG-6205-2RSR",
+    "partName": "FAG Deep Groove Ball Bearing 25x52x15mm",
+    "quantity": 1,
+    "qrPayload": "uptimerelay://rgp/RGP-NGP-2026-0042?sig=hmac_9f8a7b6c",
+    "signatureToken": "hmac_9f8a7b6c",
+    "status": "VERIFIED_EXIT",
+    "issuedAt": "2026-12-18T08:00:35.000Z",
+    "verifiedAt": "2026-12-18T08:02:10.000Z"
+  }
+}

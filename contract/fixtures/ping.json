@@ -1,0 +1,19 @@
+{
+  "crisisId": "crs_hingna_001",
+  "expiresInSeconds": 60,
+  "pings": [
+    {
+      "id": "png_001",
+      "crisisId": "crs_hingna_001",
+      "targetUnitId": "unit_nagpur_agro_14",
+      "sku": "FAG-6205-2RSR",
+      "tier": 2,
+      "bountyInr": 150,
+      "status": "SENT",
+      "verificationPhotoUrl": null,
+      "respondedAt": null,
+      "expiresAt": "2026-12-18T08:01:00.000Z",
+      "createdAt": "2026-12-18T08:00:00.000Z"
+    }
+  ]
+}

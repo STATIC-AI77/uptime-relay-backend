@@ -1,0 +1,36 @@
+{
+  "zone": "HINGNA_MIDC",
+  "pools": [
+    {
+      "id": "pool_hingna_vfd_01",
+      "zone": "HINGNA_MIDC",
+      "sku": "DELTA-VFD-EL-5HP",
+      "partName": "Delta VFD-EL 5HP 3-Phase Drive",
+      "category": "VFD_DRIVE",
+      "affectedUnitsCount": 8,
+      "breakdownsLast90Days": 11,
+      "unitCostInr": 44800,
+      "perUnitContributionInr": 5600,
+      "anchorDealerUnitId": "unit_mahalaxmi_elec_05",
+      "anchorDealerName": "Mahalaxmi Industrial Electricals",
+      "estimatedDispatchMinutes": 20,
+      "isActive": true
+    }
+  ],
+  "leaderboard": [
+    {
+      "unitId": "unit_nagpur_agro_14",
+      "unitName": "Nagpur Agro & Dal Mills (Unit 14)",
+      "type": "FACTORY",
+      "trustScore": 94,
+      "swapsCompleted": 7
+    },
+    {
+      "unitId": "unit_mahalaxmi_elec_05",
+      "unitName": "Mahalaxmi Industrial Electricals",
+      "type": "DEALER",
+      "trustScore": 91,
+      "swapsCompleted": 12
+    }
+  ]
+}
