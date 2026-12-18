@@ -1,12 +1,7 @@
 import 'dotenv/config'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Pool } from 'pg'
-import {
-  clusterPools,
-  ghostInventory,
-  skuEquivalents,
-  units,
-} from '../../schema.ts'
+import { clusterPools, ghostInventory, skuEquivalents, units } from '../../schema.ts'
 import {
   SEED_CLUSTER_POOLS,
   SEED_GHOST_INVENTORY,
@@ -37,10 +32,7 @@ async function main(): Promise<void> {
     }
 
     for (const eq of SEED_SKU_EQUIVALENTS) {
-      await db
-        .insert(skuEquivalents)
-        .values(eq)
-        .onConflictDoNothing({ target: skuEquivalents.id })
+      await db.insert(skuEquivalents).values(eq).onConflictDoNothing({ target: skuEquivalents.id })
     }
 
     for (const item of SEED_GHOST_INVENTORY) {

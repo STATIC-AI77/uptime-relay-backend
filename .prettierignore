@@ -6,3 +6,4 @@ drizzle
 supabase/migrations
 renovate.json
 pnpm-lock.yaml
+.pnpm-store

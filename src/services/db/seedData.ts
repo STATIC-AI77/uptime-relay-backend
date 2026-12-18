@@ -1,9 +1,4 @@
-import type {
-  ClusterPool,
-  GhostInventory,
-  SkuEquivalent,
-  Unit,
-} from '../../../contract/types.ts'
+import type { ClusterPool, GhostInventory, SkuEquivalent, Unit } from '../../../contract/types.ts'
 
 const NOW = '2026-12-18T08:00:00.000Z'
 

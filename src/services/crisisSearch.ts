@@ -7,16 +7,9 @@ import type {
   RescueOption,
 } from '../../contract/types.ts'
 import { RescueTier } from '../../contract/types.ts'
-import {
-  calculateDowntimeEconomics,
-  scoreGhostInventoryConfidence,
-} from '../helpers/economics.ts'
+import { calculateDowntimeEconomics, scoreGhostInventoryConfidence } from '../helpers/economics.ts'
 import { estimateMidcRunnerEtaMinutes, haversineDistanceKm } from '../helpers/geo.ts'
-import {
-  SEED_GHOST_INVENTORY,
-  SEED_SKU_EQUIVALENTS,
-  SEED_UNITS,
-} from './db/seedData.ts'
+import { SEED_GHOST_INVENTORY, SEED_SKU_EQUIVALENTS, SEED_UNITS } from './db/seedData.ts'
 
 function normalizeSku(sku: string): string {
   return sku.trim().toUpperCase().replace(/\s+/g, '-')
@@ -36,8 +29,10 @@ export async function searchCrisisRescueOptions(
   const oemLeadTimeHours = req.oemLeadTimeHours ?? 72
   const category: PartCategoryValue = req.category ?? 'BEARING'
 
-  const requestingUnit =
-    SEED_UNITS.find((u) => u.id === req.requestingUnitId) ?? SEED_UNITS[0]
+  const requestingUnit = SEED_UNITS.find((u) => u.id === req.requestingUnitId) ?? SEED_UNITS[0]
+  if (!requestingUnit) {
+    throw new Error('No seeded units available')
+  }
 
   const crisis: CrisisRequest = {
     id: `crs_${randomUUID().slice(0, 8)}`,
@@ -170,9 +165,7 @@ export async function searchCrisisRescueOptions(
   }
 
   // Tier 3: Local CNC / Rewind fabrication fallback
-  const fabUnits = SEED_UNITS.filter(
-    (u) => u.type === 'CNC_WORKSHOP' || u.type === 'REWIND_SHOP'
-  )
+  const fabUnits = SEED_UNITS.filter((u) => u.type === 'CNC_WORKSHOP' || u.type === 'REWIND_SHOP')
   for (const unit of fabUnits) {
     const distanceKm = haversineDistanceKm(
       requestingUnit.lat,

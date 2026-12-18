@@ -1,4 +1,3 @@
-import * as Sentry from '@sentry/node'
 import type { NextFunction, Request, Response } from 'express'
 import { ErrorCode, HttpError, HttpErrors, type HttpStatusCode } from '@/helpers/Http.ts'
 import { apiResponse } from '@/helpers/response.ts'
@@ -29,7 +28,6 @@ export const errorHandler = (
   if (httpError.code >= 500) {
     // pino-http logs this error once, with the request id, when the response ends.
     res.err = err
-    Sentry.captureException(err)
     res.status(httpError.code).send(httpError.toResponse())
     return
   }
