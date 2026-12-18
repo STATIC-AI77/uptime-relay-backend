@@ -1,0 +1,6 @@
+Voucher Date,Particulars / Item Name,Supplier,Qty In,Qty Out,Rate (INR),Remarks
+14-09-2026,FAG 6205 2RSR BEARING 25X52X15,Deccan Bearing House,6,4,650.00,Maint Line 2
+01-12-2026,NBC-6205-2RS BALL BEARING,Deccan Bearing House,8,0,580.00,Safety Stock
+05-12-2026,PIX-B52 V-BELT CLASSIC,Bharat Belting & Rubber,10,2,390.00,Extruder Drive
+20-11-2026,SICK IME12-04BPSZC0S 24VDC,Mahalaxmi Electricals,3,1,1850.00,Packaging Sensor
+10-11-2026,SMC SY5120-5LZD-02 VALVE,Gondwana Hydraulics,2,0,3200.00,Pneumatic Manifold

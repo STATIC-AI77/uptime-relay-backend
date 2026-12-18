@@ -64,6 +64,13 @@
       "when": 1797266021709,
       "tag": "0008_dear_blob",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797581740568,
+      "tag": "0009_aspiring_anthem",
+      "breakpoints": true
     }
   ]
 }

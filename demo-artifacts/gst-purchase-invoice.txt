@@ -1,0 +1,15 @@
+TAX INVOICE (GST)
+Invoice No: GST/NGP/2026-27/1048
+Date: 20-Nov-2026
+Supplier: Mahalaxmi Industrial Electricals (GSTIN: 27AAACM9012D1Z8)
+Buyer: Vidarbha Packaging Pvt Ltd (GSTIN: 27AAACV5678K1Z2)
+Place of Supply: Hingna MIDC, Nagpur (27 - Maharashtra)
+
+Sr | Description of Goods                    | HSN      | Qty | Rate (INR) | Amount (INR)
+1  | SICK IME12-04BPSZC0S Proximity Sensor   | 85365090 | 3   | 1,850.00   | 5,550.00
+2  | Delta VFD-EL 5HP 3-Phase Drive          | 85044090 | 1   | 44,800.00  | 44,800.00
+
+Subtotal: INR 50,350.00
+CGST (9%): INR 4,531.50
+SGST (9%): INR 4,531.50
+Grand Total: INR 59,413.00

@@ -1,45 +1,75 @@
-import { seedAccounts } from './seeds/accounts.ts'
-import { logger } from '../../helpers/index.ts'
-import { signUpWithSupabase } from '@/handlers/auth/auth.handlers.ts'
+import 'dotenv/config'
+import { drizzle } from 'drizzle-orm/node-postgres'
+import { Pool } from 'pg'
+import {
+  clusterPools,
+  ghostInventory,
+  skuEquivalents,
+  units,
+} from '../../schema.ts'
+import {
+  SEED_CLUSTER_POOLS,
+  SEED_GHOST_INVENTORY,
+  SEED_SKU_EQUIVALENTS,
+  SEED_UNITS,
+} from './seedData.ts'
 
 async function main(): Promise<void> {
-  logger.info('Seeding accounts...')
-
-  const args = process.argv.slice(2)
-
-  const options = args
-    .map((str) => str.replace(/^-+/, '').split('='))
-    .reduce<{ [key: string]: string }>((acc, curr) => {
-      const [key, value] = curr
-
-      if (!key || !value) return acc
-
-      acc[key] = value
-
-      return acc
-    }, {})
-
-  // Supabase Integration Notes:
-  // - For database structure testing only: Run without --supabase=true
-  // - For full authentication testing: Use --supabase=true (requires email confirmation)
-  // - Email confirmation: Set "Enable email confirmations" to OFF in Supabase Auth settings
-  //   OR manually confirm users in Supabase dashboard after seeding
-  // - Local-only accounts work for API testing but cannot login through auth endpoints
-  if (options?.supabase === 'true') {
-    logger.info('Seeding accounts with Supabase user creation...')
-    await seedAccounts(true, signUpWithSupabase)
-    return
+  const connectionString = process.env.DATABASE_URL
+  if (!connectionString) {
+    throw new Error('DATABASE_URL environment variable is required to run seed')
   }
 
-  logger.info('Seeding accounts locally only...')
-  await seedAccounts()
+  const pool = new Pool({ connectionString })
+  const db = drizzle(pool)
+
+  try {
+    console.log('Seeding UptimeRelay MIDC & MIHAN dataset...')
+
+    for (const unit of SEED_UNITS) {
+      await db
+        .insert(units)
+        .values({
+          ...unit,
+          createdAt: new Date(unit.createdAt),
+        })
+        .onConflictDoNothing({ target: units.id })
+    }
+
+    for (const eq of SEED_SKU_EQUIVALENTS) {
+      await db
+        .insert(skuEquivalents)
+        .values(eq)
+        .onConflictDoNothing({ target: skuEquivalents.id })
+    }
+
+    for (const item of SEED_GHOST_INVENTORY) {
+      await db
+        .insert(ghostInventory)
+        .values({
+          ...item,
+          lastPurchasedAt: item.lastPurchasedAt ? new Date(item.lastPurchasedAt) : null,
+          createdAt: new Date(item.createdAt),
+        })
+        .onConflictDoNothing({ target: ghostInventory.id })
+    }
+
+    for (const poolItem of SEED_CLUSTER_POOLS) {
+      await db
+        .insert(clusterPools)
+        .values(poolItem)
+        .onConflictDoNothing({ target: clusterPools.id })
+    }
+
+    console.log(
+      `Seeded ${SEED_UNITS.length} units, ${SEED_SKU_EQUIVALENTS.length} SKU equivalents, ${SEED_GHOST_INVENTORY.length} ghost inventory items, and ${SEED_CLUSTER_POOLS.length} cluster pools.`
+    )
+  } finally {
+    await pool.end()
+  }
 }
 
-try {
-  logger.info('Seeding database...')
-  await main()
-  process.exit(0)
-} catch (err) {
-  logger.error({ msg: 'Error seeding database', error: err })
+main().catch((err) => {
+  console.error('Seed failed:', err)
   process.exit(1)
-}
+})

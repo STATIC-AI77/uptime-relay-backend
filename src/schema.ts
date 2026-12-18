@@ -1,7 +1,9 @@
 import { sql, type InferInsertModel, type InferSelectModel } from 'drizzle-orm'
 import {
   boolean,
+  doublePrecision,
   index,
+  integer,
   jsonb,
   pgTable,
   text,
@@ -236,3 +238,272 @@ export const auditLogSelectSchema = createSelectSchema(auditLogs)
 
 export type AuditLogInsertType = InferInsertModel<typeof auditLogs>
 export type AuditLogSelectType = InferSelectModel<typeof auditLogs>
+
+// ---------------------------------------------------------------------------
+// UptimeRelay Core Domain Tables
+// ---------------------------------------------------------------------------
+
+export const units = pgTable(
+  'units',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    type: text('type', {
+      enum: ['FACTORY', 'DEALER', 'CNC_WORKSHOP', 'REWIND_SHOP'],
+    }).notNull(),
+    zone: text('zone', {
+      enum: ['HINGNA_MIDC', 'BUTIBORI_MIDC', 'MIHAN'],
+    }).notNull(),
+    address: text('address').notNull(),
+    lat: doublePrecision('lat').notNull(),
+    lng: doublePrecision('lng').notNull(),
+    gstin: varchar('gstin', { length: 15 }).notNull(),
+    contactName: text('contact_name').notNull(),
+    contactPhone: varchar('contact_phone', { length: 32 }).notNull(),
+    trustScore: integer('trust_score').default(80).notNull(),
+    swapsCompleted: integer('swaps_completed').default(0).notNull(),
+    createdAt: timestamp('created_at', { precision: 6, withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('units_zone_idx').on(table.zone), index('units_type_idx').on(table.type)]
+)
+
+export const ghostInventory = pgTable(
+  'ghost_inventory',
+  {
+    id: text('id').primaryKey(),
+    unitId: text('unit_id')
+      .notNull()
+      .references(() => units.id, { onDelete: 'cascade' }),
+    sku: text('sku').notNull(),
+    normalizedSku: text('normalized_sku').notNull(),
+    partName: text('part_name').notNull(),
+    brand: text('brand').notNull(),
+    category: text('category', {
+      enum: [
+        'BEARING',
+        'V_BELT',
+        'PROXIMITY_SENSOR',
+        'SOLENOID_VALVE',
+        'VFD_DRIVE',
+        'HYDRAULIC_VALVE',
+        'OTHER',
+      ],
+    }).notNull(),
+    estimatedQtyMin: integer('estimated_qty_min').default(1).notNull(),
+    estimatedQtyMax: integer('estimated_qty_max').default(2).notNull(),
+    confidenceScore: doublePrecision('confidence_score').default(0.75).notNull(),
+    lastPurchasedAt: timestamp('last_purchased_at', { precision: 6, withTimezone: true }),
+    sourceType: text('source_type', {
+      enum: ['HANDWRITTEN_REGISTER', 'TALLY_CSV', 'GST_INVOICE_PDF', 'MANUAL_SEED'],
+    }).notNull(),
+    rawSnippet: text('raw_snippet'),
+    unitPriceInr: integer('unit_price_inr').notNull(),
+    createdAt: timestamp('created_at', { precision: 6, withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ghost_inventory_unit_idx').on(table.unitId),
+    index('ghost_inventory_norm_sku_idx').on(table.normalizedSku),
+  ]
+)
+
+export const skuEquivalents = pgTable(
+  'sku_equivalents',
+  {
+    id: text('id').primaryKey(),
+    primarySku: text('primary_sku').notNull(),
+    equivalentSku: text('equivalent_sku').notNull(),
+    primaryBrand: text('primary_brand').notNull(),
+    equivalentBrand: text('equivalent_brand').notNull(),
+    category: text('category', {
+      enum: [
+        'BEARING',
+        'V_BELT',
+        'PROXIMITY_SENSOR',
+        'SOLENOID_VALVE',
+        'VFD_DRIVE',
+        'HYDRAULIC_VALVE',
+        'OTHER',
+      ],
+    }).notNull(),
+    specs: jsonb('specs').$type<Record<string, string | number>>().notNull(),
+    compatibilityScore: doublePrecision('compatibility_score').default(0.95).notNull(),
+    notes: text('notes'),
+  },
+  (table) => [
+    index('sku_equivalents_primary_idx').on(table.primarySku),
+    index('sku_equivalents_equiv_idx').on(table.equivalentSku),
+  ]
+)
+
+export const crisisRequests = pgTable(
+  'crisis_requests',
+  {
+    id: text('id').primaryKey(),
+    requestingUnitId: text('requesting_unit_id')
+      .notNull()
+      .references(() => units.id, { onDelete: 'cascade' }),
+    requestedSku: text('requested_sku').notNull(),
+    partDescription: text('part_description').notNull(),
+    category: text('category', {
+      enum: [
+        'BEARING',
+        'V_BELT',
+        'PROXIMITY_SENSOR',
+        'SOLENOID_VALVE',
+        'VFD_DRIVE',
+        'HYDRAULIC_VALVE',
+        'OTHER',
+      ],
+    }).notNull(),
+    hourlyDowntimeCostInr: integer('hourly_downtime_cost_inr').notNull(),
+    oemLeadTimeHours: integer('oem_lead_time_hours').default(72).notNull(),
+    status: text('status', {
+      enum: ['OPEN', 'PINGING', 'RESOLVED', 'CANCELLED'],
+    })
+      .default('OPEN')
+      .notNull(),
+    createdAt: timestamp('created_at', { precision: 6, withTimezone: true }).defaultNow().notNull(),
+    resolvedAt: timestamp('resolved_at', { precision: 6, withTimezone: true }),
+  },
+  (table) => [index('crisis_requests_unit_idx').on(table.requestingUnitId)]
+)
+
+export const pings = pgTable(
+  'pings',
+  {
+    id: text('id').primaryKey(),
+    crisisId: text('crisis_id')
+      .notNull()
+      .references(() => crisisRequests.id, { onDelete: 'cascade' }),
+    targetUnitId: text('target_unit_id')
+      .notNull()
+      .references(() => units.id, { onDelete: 'cascade' }),
+    sku: text('sku').notNull(),
+    tier: integer('tier').notNull(),
+    bountyInr: integer('bounty_inr').notNull(),
+    status: text('status', {
+      enum: ['SENT', 'CONFIRMED', 'DECLINED', 'EXPIRED'],
+    })
+      .default('SENT')
+      .notNull(),
+    verificationPhotoUrl: text('verification_photo_url'),
+    respondedAt: timestamp('responded_at', { precision: 6, withTimezone: true }),
+    expiresAt: timestamp('expires_at', { precision: 6, withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { precision: 6, withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('pings_crisis_idx').on(table.crisisId),
+    index('pings_target_unit_idx').on(table.targetUnitId),
+  ]
+)
+
+export const swaps = pgTable(
+  'swaps',
+  {
+    id: text('id').primaryKey(),
+    crisisId: text('crisis_id')
+      .notNull()
+      .references(() => crisisRequests.id, { onDelete: 'cascade' }),
+    pingId: text('ping_id')
+      .notNull()
+      .references(() => pings.id, { onDelete: 'cascade' }),
+    borrowerUnitId: text('borrower_unit_id')
+      .notNull()
+      .references(() => units.id, { onDelete: 'cascade' }),
+    lenderUnitId: text('lender_unit_id')
+      .notNull()
+      .references(() => units.id, { onDelete: 'cascade' }),
+    sku: text('sku').notNull(),
+    tier: integer('tier').notNull(),
+    partMrpInr: integer('part_mrp_inr').notNull(),
+    urgencyBountyInr: integer('urgency_bounty_inr').notNull(),
+    totalEscrowInr: integer('total_escrow_inr').notNull(),
+    status: text('status', {
+      enum: [
+        'OPEN',
+        'PINGING',
+        'CONFIRMED',
+        'ESCROW_LOCKED',
+        'RGP_ISSUED',
+        'RESTOCK_ORDERED',
+        'COMPLETED',
+        'CANCELLED',
+      ],
+    })
+      .default('CONFIRMED')
+      .notNull(),
+    restockPoNumber: text('restock_po_number'),
+    restockEtaHours: integer('restock_eta_hours'),
+    createdAt: timestamp('created_at', { precision: 6, withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { precision: 6, withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('swaps_crisis_idx').on(table.crisisId)]
+)
+
+export const gatePasses = pgTable(
+  'gate_passes',
+  {
+    id: text('id').primaryKey(),
+    swapId: text('swap_id')
+      .notNull()
+      .references(() => swaps.id, { onDelete: 'cascade' }),
+    rgpNumber: text('rgp_number').notNull().unique(),
+    fromUnitId: text('from_unit_id')
+      .notNull()
+      .references(() => units.id, { onDelete: 'cascade' }),
+    fromUnitName: text('from_unit_name').notNull(),
+    fromGstin: varchar('from_gstin', { length: 15 }).notNull(),
+    toUnitId: text('to_unit_id')
+      .notNull()
+      .references(() => units.id, { onDelete: 'cascade' }),
+    toUnitName: text('to_unit_name').notNull(),
+    toGstin: varchar('to_gstin', { length: 15 }).notNull(),
+    sku: text('sku').notNull(),
+    partName: text('part_name').notNull(),
+    quantity: integer('quantity').default(1).notNull(),
+    qrPayload: text('qr_payload').notNull(),
+    signatureToken: text('signature_token').notNull(),
+    status: text('status', {
+      enum: ['ACTIVE', 'VERIFIED_EXIT', 'EXPIRED', 'REVOKED'],
+    })
+      .default('ACTIVE')
+      .notNull(),
+    issuedAt: timestamp('issued_at', { precision: 6, withTimezone: true }).defaultNow().notNull(),
+    verifiedAt: timestamp('verified_at', { precision: 6, withTimezone: true }),
+  },
+  (table) => [index('gate_passes_swap_idx').on(table.swapId)]
+)
+
+export const clusterPools = pgTable(
+  'cluster_pools',
+  {
+    id: text('id').primaryKey(),
+    zone: text('zone', {
+      enum: ['HINGNA_MIDC', 'BUTIBORI_MIDC', 'MIHAN'],
+    }).notNull(),
+    sku: text('sku').notNull(),
+    partName: text('part_name').notNull(),
+    category: text('category', {
+      enum: [
+        'BEARING',
+        'V_BELT',
+        'PROXIMITY_SENSOR',
+        'SOLENOID_VALVE',
+        'VFD_DRIVE',
+        'HYDRAULIC_VALVE',
+        'OTHER',
+      ],
+    }).notNull(),
+    affectedUnitsCount: integer('affected_units_count').notNull(),
+    breakdownsLast90Days: integer('breakdowns_last_90_days').notNull(),
+    unitCostInr: integer('unit_cost_inr').notNull(),
+    perUnitContributionInr: integer('per_unit_contribution_inr').notNull(),
+    anchorDealerUnitId: text('anchor_dealer_unit_id')
+      .notNull()
+      .references(() => units.id, { onDelete: 'cascade' }),
+    anchorDealerName: text('anchor_dealer_name').notNull(),
+    estimatedDispatchMinutes: integer('estimated_dispatch_minutes').default(20).notNull(),
+    isActive: boolean('is_active').default(true).notNull(),
+  },
+  (table) => [index('cluster_pools_zone_idx').on(table.zone)]
+)
