@@ -9,13 +9,13 @@ import { PartCategory } from '../../contract/types.ts'
 import { logger } from '../helpers/index.ts'
 import { skuEquivalents, skuEquivalentSuggestions } from '../schema.ts'
 import { runCloudflareTextJson } from './cloudflareAi.ts'
-import { crisisStore } from './crisisSearch.ts'
 import { db } from './db/drizzle.ts'
 import { SEED_GHOST_INVENTORY } from './db/seedData.ts'
+import { approvedEquivalentsStore, crisisStore } from './stores.ts'
 import { swapStore } from './swapStateMachine.ts'
 
 export const suggestionStore = new Map<string, SkuEquivalentSuggestion>()
-export const approvedEquivalentsStore: SkuEquivalent[] = []
+export { approvedEquivalentsStore }
 
 const VALID_CATEGORIES = new Set<string>(Object.values(PartCategory))
 

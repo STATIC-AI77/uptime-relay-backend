@@ -3,8 +3,8 @@ import { config } from './config.ts'
 import { logger } from './helpers/index.ts'
 import { db } from './services/db/drizzle.ts'
 
-export const server = app.listen(config.port, () => {
-  logger.info(`[server]: Server is running on port: ${config.port}`)
+export const server = app.listen(config.port, '0.0.0.0', () => {
+  logger.info(`[server]: Server is running on 0.0.0.0:${config.port}`)
 })
 
 // Graceful shutdown

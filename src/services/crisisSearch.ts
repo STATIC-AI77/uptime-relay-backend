@@ -20,7 +20,9 @@ import {
 } from './cloudflareAi.ts'
 import { db } from './db/drizzle.ts'
 import { SEED_GHOST_INVENTORY, SEED_SKU_EQUIVALENTS, SEED_UNITS } from './db/seedData.ts'
-import { approvedEquivalentsStore } from './skuEquivalentsAi.ts'
+import { approvedEquivalentsStore, crisisStore } from './stores.ts'
+
+export { crisisStore }
 
 function normalizeSku(sku: string): string {
   return sku.trim().toUpperCase().replace(/\s+/g, '-')
@@ -94,8 +96,6 @@ async function findDirtySkuFallbackMatches(
   dirtySkuCache.set(cacheKey, valid)
   return valid
 }
-
-export const crisisStore = new Map<string, CrisisRequest>()
 
 const VALID_CATEGORIES = new Set<string>(Object.values(PartCategory))
 
