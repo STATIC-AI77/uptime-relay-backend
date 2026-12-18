@@ -1,5 +1,6 @@
 import type { Application } from 'express'
+import { crisisRouter } from './crisis.ts'
 
-export function routes(_app: Application): void {
-  // UptimeRelay API routes will be registered here
+export function routes(app: Application): void {
+  app.use('/api/crisis', crisisRouter)
 }
