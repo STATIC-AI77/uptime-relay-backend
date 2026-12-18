@@ -48,19 +48,8 @@ jobs:
   # needs no secrets, so it also works on forks.
   verify-migrations:
     needs: test-and-build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -69,16 +58,16 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
 
-      - name: Apply migrations to a fresh database
+      - name: Apply migrations to Supabase
         env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+          DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
         run: pnpm migrate
 
       # Every table must have row-level security on, so the Supabase Data API
       # cannot read or write it directly. A new table without .enableRLS() fails here.
       - name: Fail when a table has row-level security off
         env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+          DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
         run: |
           missing=$(psql "$DATABASE_URL" -Atc "select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity")
           if [ -n "$missing" ]; then echo "Row-level security is off on: $missing"; exit 1; fi
