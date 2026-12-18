@@ -4,6 +4,11 @@ import { z } from 'zod'
 import { RealtimeEvents } from '../../contract/events.ts'
 import { SwapStatus } from '../../contract/types.ts'
 import { publishToCrisis, publishToUnit } from '../services/realtime.ts'
+import {
+  approveEquivalentSuggestion,
+  suggestEquivalentForSwap,
+  suggestionStore,
+} from '../services/skuEquivalentsAi.ts'
 import { createSwapRecord, transitionSwapState } from '../services/swapStateMachine.ts'
 
 const createSwapSchema = z.object({
@@ -96,4 +101,33 @@ swapsRouter.post('/uploads/shelf-photo', (req: Request, res: Response) => {
   const photoId = randomUUID().slice(0, 8)
   const imageUrl = `https://storage.uptimerelay.local/shelf-photos/${parsed.data.pingId}-${photoId}.jpg`
   res.status(201).json({ imageUrl })
+})
+
+/** POST /api/swaps/:id/suggest-equivalent — AI-suggested sku_equivalents from swap */
+swapsRouter.post('/swaps/:id/suggest-equivalent', async (req: Request, res: Response) => {
+  const swapId = String(req.params.id)
+  try {
+    const suggestion = await suggestEquivalentForSwap(swapId)
+    res.status(201).json({ suggestion })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to suggest equivalent'
+    res.status(404).json({ error: message })
+  }
+})
+
+/** GET /api/equivalents/suggestions — List AI-proposed SKU equivalent mappings */
+swapsRouter.get('/equivalents/suggestions', (_req: Request, res: Response) => {
+  res.status(200).json({ suggestions: Array.from(suggestionStore.values()) })
+})
+
+/** POST /api/equivalents/suggestions/:id/approve — Approve suggestion into sku_equivalents */
+swapsRouter.post('/equivalents/suggestions/:id/approve', async (req: Request, res: Response) => {
+  const suggestionId = String(req.params.id)
+  try {
+    const result = await approveEquivalentSuggestion(suggestionId)
+    res.status(200).json(result)
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to approve suggestion'
+    res.status(404).json({ error: message })
+  }
 })

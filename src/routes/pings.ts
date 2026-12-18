@@ -5,8 +5,10 @@ import { z } from 'zod'
 import { RealtimeEvents } from '../../contract/events.ts'
 import type { Ping } from '../../contract/types.ts'
 import { pings as pingsTable } from '../schema.ts'
+import { crisisStore } from '../services/crisisSearch.ts'
 import { db } from '../services/db/drizzle.ts'
 import { SEED_UNITS } from '../services/db/seedData.ts'
+import { rankPingTargets } from '../services/pingScoring.ts'
 import { publishToCrisis, publishToUnit } from '../services/realtime.ts'
 
 export const pingStore = new Map<string, Ping>()
@@ -30,7 +32,24 @@ const respondPingBodySchema = z.object({
 
 export const pingsRouter = Router()
 
-/** POST /api/crisis/:id/ping — 60-second Silent Radar Ping broadcaster */
+/** GET /api/crisis/:id/ping-candidates — Preview smart-ranked ping targets */
+pingsRouter.get('/crisis/:id/ping-candidates', async (req: Request, res: Response) => {
+  const crisisId = String(req.params.id)
+  const crisis = crisisStore.get(crisisId)
+  const rawIds =
+    typeof req.query.unitIds === 'string' ? req.query.unitIds.split(',').filter(Boolean) : []
+  const targetUnitIds = rawIds.length > 0 ? rawIds : SEED_UNITS.map((u) => u.id)
+
+  const rankedTargets = await rankPingTargets({
+    targetUnitIds,
+    requestingUnitId: crisis?.requestingUnitId,
+    recentPings: Array.from(pingStore.values()),
+  })
+
+  res.status(200).json({ crisisId, rankedTargets })
+})
+
+/** POST /api/crisis/:id/ping — 60-second Silent Radar Ping broadcaster (Smart Ping Routing) */
 pingsRouter.post('/crisis/:id/ping', async (req: Request, res: Response) => {
   const crisisId = String(req.params.id)
   const parsed = broadcastPingBodySchema.safeParse(req.body)
@@ -39,11 +58,19 @@ pingsRouter.post('/crisis/:id/ping', async (req: Request, res: Response) => {
     return
   }
 
+  const crisis = crisisStore.get(crisisId)
+  const rankedTargets = await rankPingTargets({
+    targetUnitIds: parsed.data.targetUnitIds,
+    requestingUnitId: crisis?.requestingUnitId,
+    recentPings: Array.from(pingStore.values()),
+  })
+  const orderedUnitIds = rankedTargets.map((r) => r.unitId)
+
   const now = new Date()
   const expiresAt = new Date(now.getTime() + 60_000)
   const pings: Ping[] = []
 
-  for (const targetUnitId of parsed.data.targetUnitIds) {
+  for (const targetUnitId of orderedUnitIds) {
     const ping: Ping = {
       id: `png_${randomUUID().slice(0, 8)}`,
       crisisId,
@@ -82,6 +109,7 @@ pingsRouter.post('/crisis/:id/ping', async (req: Request, res: Response) => {
   res.status(201).json({
     crisisId,
     pings,
+    rankedTargets,
     expiresInSeconds: 60,
   })
 })

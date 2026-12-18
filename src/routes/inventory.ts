@@ -5,6 +5,8 @@ import type { GhostInventory, PartCategoryValue } from '../../contract/types.ts'
 import { scoreGhostInventoryConfidence } from '../helpers/economics.ts'
 import { logger } from '../helpers/index.ts'
 import { ghostInventory } from '../schema.ts'
+import { runCloudflareTextJson, runCloudflareVisionJson } from '../services/cloudflareAi.ts'
+import { indexGhostInventoryVectors } from '../services/vectorIndexing.ts'
 import { db } from '../services/db/drizzle.ts'
 import { SEED_GHOST_INVENTORY, SEED_UNITS } from '../services/db/seedData.ts'
 import { uploadMaterialImage } from '../services/storage.ts'
@@ -117,92 +119,47 @@ function buildDemoFallbackItems(
   ]
 }
 
-async function extractWithGemini(params: {
+async function extractWithCloudflare(params: {
   unitId: string
   sourceType: GhostInventory['sourceType']
   rawText?: string
   imageBase64?: string
 }): Promise<GhostInventory[] | null> {
-  const apiKey = process.env.GEMINI_API_KEY
-  if (!apiKey || (!params.rawText && !params.imageBase64)) return null
+  if (!params.rawText && !params.imageBase64) return null
 
-  const parts: Array<Record<string, unknown>> = [
-    {
-      text: `Extract industrial spare parts from this ${params.sourceType} into a JSON array of objects with keys: sku, partName, brand, category (BEARING|V_BELT|PROXIMITY_SENSOR|SOLENOID_VALVE|VFD_DRIVE|HYDRAULIC_VALVE|OTHER), estimatedQtyMin (int), estimatedQtyMax (int), lastPurchasedAt (ISO string or null), rawSnippet (string), unitPriceInr (int). Return ONLY valid JSON array.`,
-    },
-  ]
+  const prompt = `Extract industrial spare parts from this ${params.sourceType} into a JSON array of objects with keys: sku, partName, brand, category (BEARING|V_BELT|PROXIMITY_SENSOR|SOLENOID_VALVE|VFD_DRIVE|HYDRAULIC_VALVE|OTHER), estimatedQtyMin (int), estimatedQtyMax (int), lastPurchasedAt (ISO string or null), rawSnippet (string), unitPriceInr (int). Return ONLY valid JSON array.${params.rawText ? `\n\nData:\n${params.rawText}` : ''}`
 
-  if (params.rawText) {
-    parts.push({ text: params.rawText })
-  }
-  if (params.imageBase64) {
-    const cleaned = params.imageBase64.replace(/^data:image\/\w+;base64,/, '')
-    parts.push({
-      inlineData: {
-        mimeType: 'image/jpeg',
-        data: cleaned,
-      },
-    })
-  }
+  const extracted = params.imageBase64
+    ? await runCloudflareVisionJson<ExtractedPart[]>(prompt, params.imageBase64, 15000)
+    : await runCloudflareTextJson<ExtractedPart[]>(prompt, 8000)
 
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 8000)
+  if (!Array.isArray(extracted) || extracted.length === 0) return null
 
-  try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts }],
-          generationConfig: { responseMimeType: 'application/json' },
-        }),
-        signal: controller.signal,
-      }
-    )
+  const unit = SEED_UNITS.find((u) => u.id === params.unitId)
+  const unitType = unit?.type ?? 'FACTORY'
+  const now = new Date().toISOString()
 
-    if (!response.ok) return null
-    const data = (await response.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
-    }
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text
-    if (!text) return null
-
-    const extracted = JSON.parse(text) as ExtractedPart[]
-    if (!Array.isArray(extracted) || extracted.length === 0) return null
-
-    const unit = SEED_UNITS.find((u) => u.id === params.unitId)
-    const unitType = unit?.type ?? 'FACTORY'
-    const now = new Date().toISOString()
-
-    return extracted.map((item) => ({
-      id: `gi_${randomUUID().slice(0, 8)}`,
-      unitId: params.unitId,
-      sku: item.sku,
-      normalizedSku: normalizeSku(item.sku),
-      partName: item.partName,
-      brand: item.brand,
-      category: item.category,
-      estimatedQtyMin: item.estimatedQtyMin ?? 1,
+  return extracted.map((item) => ({
+    id: `gi_${randomUUID().slice(0, 8)}`,
+    unitId: params.unitId,
+    sku: item.sku,
+    normalizedSku: normalizeSku(item.sku),
+    partName: item.partName,
+    brand: item.brand,
+    category: item.category,
+    estimatedQtyMin: item.estimatedQtyMin ?? 1,
+    estimatedQtyMax: item.estimatedQtyMax ?? 2,
+    confidenceScore: scoreGhostInventoryConfidence({
+      lastPurchasedAt: item.lastPurchasedAt ? new Date(item.lastPurchasedAt) : null,
       estimatedQtyMax: item.estimatedQtyMax ?? 2,
-      confidenceScore: scoreGhostInventoryConfidence({
-        lastPurchasedAt: item.lastPurchasedAt ? new Date(item.lastPurchasedAt) : null,
-        estimatedQtyMax: item.estimatedQtyMax ?? 2,
-        unitType,
-      }),
-      lastPurchasedAt: item.lastPurchasedAt ?? null,
-      sourceType: params.sourceType,
-      rawSnippet: item.rawSnippet ?? null,
-      unitPriceInr: item.unitPriceInr ?? 500,
-      createdAt: now,
-    }))
-  } catch (err) {
-    logger.warn({ err }, 'Gemini extraction failed, using demo-safe fallback')
-    return null
-  } finally {
-    clearTimeout(timeout)
-  }
+      unitType,
+    }),
+    lastPurchasedAt: item.lastPurchasedAt ?? null,
+    sourceType: params.sourceType,
+    rawSnippet: item.rawSnippet ?? null,
+    unitPriceInr: item.unitPriceInr ?? 500,
+    createdAt: now,
+  }))
 }
 
 export const inventoryRouter = Router()
@@ -286,7 +243,9 @@ inventoryRouter.post('/', async (req: Request, res: Response) => {
     }
   }
 
-  res.status(201).json({ item, imageUrls })
+  const vectorizedCount = await indexGhostInventoryVectors([item])
+
+  res.status(201).json({ item, imageUrls, vectorizedCount })
 })
 
 /** POST /api/inventory/ingest — Ghost Inventory AI extraction with demo-safe fallback */
@@ -298,7 +257,7 @@ inventoryRouter.post('/ingest', async (req: Request, res: Response) => {
   }
 
   const { unitId, sourceType, rawText, imageBase64 } = parsed.data
-  const llmItems = await extractWithGemini({ unitId, sourceType, rawText, imageBase64 })
+  const llmItems = await extractWithCloudflare({ unitId, sourceType, rawText, imageBase64 })
   const items = llmItems ?? buildDemoFallbackItems(unitId, sourceType)
 
   if (process.env.DATABASE_URL) {
@@ -318,10 +277,13 @@ inventoryRouter.post('/ingest', async (req: Request, res: Response) => {
     }
   }
 
+  const vectorizedCount = await indexGhostInventoryVectors(items)
+
   res.status(200).json({
     unitId,
     sourceType,
     extractedCount: items.length,
+    vectorizedCount,
     items,
   })
 })

@@ -2,6 +2,7 @@ import 'dotenv/config'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Pool } from 'pg'
 import { clusterPools, ghostInventory, skuEquivalents, units } from '../../schema.ts'
+import { indexGhostInventoryVectors } from '../vectorIndexing.ts'
 import {
   SEED_CLUSTER_POOLS,
   SEED_GHOST_INVENTORY,
@@ -56,6 +57,13 @@ async function main(): Promise<void> {
     console.log(
       `Seeded ${SEED_UNITS.length} units, ${SEED_SKU_EQUIVALENTS.length} SKU equivalents, ${SEED_GHOST_INVENTORY.length} ghost inventory items, and ${SEED_CLUSTER_POOLS.length} cluster pools.`
     )
+
+    try {
+      const vectorized = await indexGhostInventoryVectors(SEED_GHOST_INVENTORY)
+      console.log(`Vectorize indexed ${vectorized} seeded ghost inventory items.`)
+    } catch (err) {
+      console.warn('Non-fatal Vectorize indexing error during seed:', err)
+    }
   } finally {
     await pool.end()
   }

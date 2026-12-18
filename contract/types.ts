@@ -224,11 +224,21 @@ export interface ClusterPool {
 /** POST /api/crisis/search */
 export interface CrisisSearchRequest {
   requestingUnitId: string
-  querySku: string
+  querySku?: string
+  imageBase64?: string
   partDescription?: string
   category?: PartCategoryValue
   hourlyDowntimeCostInr: number
   oemLeadTimeHours?: number
+}
+
+export interface CrisisImageExtraction {
+  extractedSku: string
+  partName: string
+  brand: string | null
+  category: PartCategoryValue
+  specs: Record<string, string | number>
+  confidence: number
 }
 
 export interface RescueOption {
@@ -251,6 +261,7 @@ export interface RescueOption {
 export interface CrisisSearchResponse {
   crisis: CrisisRequest
   options: RescueOption[]
+  aiExtraction?: CrisisImageExtraction | null
   summary: {
     exactMatches: number
     equivalentMatches: number
@@ -259,7 +270,7 @@ export interface CrisisSearchResponse {
   }
 }
 
-/** POST /api/pings/broadcast */
+/** POST /api/crisis/:id/ping (also POST /api/pings/broadcast) */
 export interface BroadcastPingRequest {
   crisisId: string
   targetUnitIds: string[]
@@ -268,9 +279,19 @@ export interface BroadcastPingRequest {
   bountyInr: number
 }
 
+export interface RankedPingTarget {
+  unitId: string
+  unitName: string
+  acceptanceScore: number // 0.0–1.0
+  estimatedResponseMinutes: number
+  trustScore: number
+  reason: string
+}
+
 export interface BroadcastPingResponse {
   crisisId: string
   pings: Ping[]
+  rankedTargets?: RankedPingTarget[]
   expiresInSeconds: number
 }
 
@@ -313,13 +334,30 @@ export interface GhostInventoryIngestResponse {
   unitId: string
   sourceType: GhostSourceTypeValue
   extractedCount: number
+  vectorizedCount?: number
   items: GhostInventory[]
 }
 
-/** GET /api/cluster-immunity */
+/** GET /api/cluster/immunity */
+export interface ClusterPoolRecommendation {
+  zone: IndustrialZoneValue
+  sku: string
+  partName: string
+  category: PartCategoryValue
+  recommendedQty: number
+  affectedUnitsCount: number
+  predictedBreakdownsNext90Days: number
+  estimatedUnitCostInr: number
+  perUnitContributionInr: number
+  anchorDealerUnitId: string
+  anchorDealerName: string
+  rationale: string
+}
+
 export interface ClusterImmunityResponse {
   zone: IndustrialZoneValue
   pools: ClusterPool[]
+  recommendations?: ClusterPoolRecommendation[]
   leaderboard: Array<{
     unitId: string
     unitName: string
@@ -327,4 +365,39 @@ export interface ClusterImmunityResponse {
     trustScore: number
     swapsCompleted: number
   }>
+}
+
+/** POST /api/swaps/:id/suggest-equivalent */
+export interface SkuEquivalentSuggestion {
+  id: string
+  swapId: string
+  primarySku: string
+  equivalentSku: string
+  primaryBrand: string
+  equivalentBrand: string
+  category: PartCategoryValue
+  specs: Record<string, string | number>
+  compatibilityScore: number
+  notes: string
+  status: 'PENDING' | 'APPROVED' | 'REJECTED'
+  createdAt: string
+}
+
+/** POST /api/rgp/verify-return/:token */
+export interface VerifyRgpReturnRequest {
+  imageBase64: string
+  notes?: string
+  autoCompleteSwap?: boolean
+}
+
+export interface VerifyRgpReturnResponse {
+  verified: boolean
+  confidence: number
+  matchedSku: boolean
+  quantityMatched: boolean
+  conditionOk: boolean
+  discrepancies: string[]
+  reasoning: string
+  gatePass: GatePass
+  swap: Swap | null
 }

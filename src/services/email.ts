@@ -23,7 +23,10 @@ export async function sendBookingEmailToOwner(params: BookingEmailParams): Promi
   const senderName = process.env.BREVO_SENDER_NAME || 'UptimeRelay MIDC'
 
   if (!apiKey) {
-    logger.debug({ toEmail: params.toEmail, sku: params.sku }, 'Brevo email skipped (no BREVO_API_KEY)')
+    logger.debug(
+      { toEmail: params.toEmail, sku: params.sku },
+      'Brevo email skipped (no BREVO_API_KEY)'
+    )
     return
   }
 

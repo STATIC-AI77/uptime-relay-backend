@@ -507,3 +507,36 @@ export const clusterPools = pgTable(
   },
   (table) => [index('cluster_pools_zone_idx').on(table.zone)]
 ).enableRLS()
+
+export const skuEquivalentSuggestions = pgTable(
+  'sku_equivalent_suggestions',
+  {
+    id: text('id').primaryKey(),
+    swapId: text('swap_id')
+      .notNull()
+      .references(() => swaps.id, { onDelete: 'cascade' }),
+    primarySku: text('primary_sku').notNull(),
+    equivalentSku: text('equivalent_sku').notNull(),
+    primaryBrand: text('primary_brand').notNull(),
+    equivalentBrand: text('equivalent_brand').notNull(),
+    category: text('category', {
+      enum: [
+        'BEARING',
+        'V_BELT',
+        'PROXIMITY_SENSOR',
+        'SOLENOID_VALVE',
+        'VFD_DRIVE',
+        'HYDRAULIC_VALVE',
+        'OTHER',
+      ],
+    }).notNull(),
+    specs: jsonb('specs').$type<Record<string, string | number>>().notNull(),
+    compatibilityScore: doublePrecision('compatibility_score').default(0.88).notNull(),
+    notes: text('notes').notNull(),
+    status: text('status', { enum: ['PENDING', 'APPROVED', 'REJECTED'] })
+      .default('PENDING')
+      .notNull(),
+    createdAt: timestamp('created_at', { precision: 6, withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('sku_equiv_suggestions_swap_idx').on(table.swapId)]
+).enableRLS()
