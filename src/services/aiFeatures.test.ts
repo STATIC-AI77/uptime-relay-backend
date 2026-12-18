@@ -1,6 +1,14 @@
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.hoisted(() => {
+  process.env.NODE_ENV ??= 'test'
+  process.env.APP_URL ??= 'http://localhost:4000'
+  process.env.SUPABASE_URL ??= 'https://test-project.supabase.co'
+  process.env.SUPABASE_PUBLISHABLE_KEY ??= 'sb_publishable_test_key'
+})
+
 import { SwapStatus, type GatePass } from '../../contract/types.ts'
 import { app } from '../app.ts'
 import { gatePassStore } from '../routes/rgp.ts'
