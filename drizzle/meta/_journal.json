@@ -71,6 +71,13 @@
       "when": 1797581740568,
       "tag": "0009_aspiring_anthem",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797583776029,
+      "tag": "0010_past_groot",
+      "breakpoints": true
     }
   ]
 }

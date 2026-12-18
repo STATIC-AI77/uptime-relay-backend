@@ -265,7 +265,7 @@ export const units = pgTable(
     createdAt: timestamp('created_at', { precision: 6, withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('units_zone_idx').on(table.zone), index('units_type_idx').on(table.type)]
-)
+).enableRLS()
 
 export const ghostInventory = pgTable(
   'ghost_inventory',
@@ -304,7 +304,7 @@ export const ghostInventory = pgTable(
     index('ghost_inventory_unit_idx').on(table.unitId),
     index('ghost_inventory_norm_sku_idx').on(table.normalizedSku),
   ]
-)
+).enableRLS()
 
 export const skuEquivalents = pgTable(
   'sku_equivalents',
@@ -333,7 +333,7 @@ export const skuEquivalents = pgTable(
     index('sku_equivalents_primary_idx').on(table.primarySku),
     index('sku_equivalents_equiv_idx').on(table.equivalentSku),
   ]
-)
+).enableRLS()
 
 export const crisisRequests = pgTable(
   'crisis_requests',
@@ -366,7 +366,7 @@ export const crisisRequests = pgTable(
     resolvedAt: timestamp('resolved_at', { precision: 6, withTimezone: true }),
   },
   (table) => [index('crisis_requests_unit_idx').on(table.requestingUnitId)]
-)
+).enableRLS()
 
 export const pings = pgTable(
   'pings',
@@ -395,7 +395,7 @@ export const pings = pgTable(
     index('pings_crisis_idx').on(table.crisisId),
     index('pings_target_unit_idx').on(table.targetUnitId),
   ]
-)
+).enableRLS()
 
 export const swaps = pgTable(
   'swaps',
@@ -438,7 +438,7 @@ export const swaps = pgTable(
     updatedAt: timestamp('updated_at', { precision: 6, withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('swaps_crisis_idx').on(table.crisisId)]
-)
+).enableRLS()
 
 export const gatePasses = pgTable(
   'gate_passes',
@@ -472,7 +472,7 @@ export const gatePasses = pgTable(
     verifiedAt: timestamp('verified_at', { precision: 6, withTimezone: true }),
   },
   (table) => [index('gate_passes_swap_idx').on(table.swapId)]
-)
+).enableRLS()
 
 export const clusterPools = pgTable(
   'cluster_pools',
@@ -506,4 +506,4 @@ export const clusterPools = pgTable(
     isActive: boolean('is_active').default(true).notNull(),
   },
   (table) => [index('cluster_pools_zone_idx').on(table.zone)]
-)
+).enableRLS()
