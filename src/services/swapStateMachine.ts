@@ -1,6 +1,9 @@
+import { eq } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
 import type { Swap, SwapStatusValue } from '../../contract/types.ts'
 import { SwapStatus } from '../../contract/types.ts'
+import { swaps as swapsTable } from '../schema.ts'
+import { db } from './db/drizzle.ts'
 
 const ALLOWED_TRANSITIONS: Record<SwapStatusValue, SwapStatusValue[]> = {
   OPEN: ['PINGING', 'CANCELLED'],
@@ -64,6 +67,13 @@ export function createSwapRecord(params: {
     updatedAt: now,
   }
   swapStore.set(swap.id, swap)
+  if (process.env.DATABASE_URL) {
+    void db.insert(swapsTable).values({
+      ...swap,
+      createdAt: new Date(swap.createdAt),
+      updatedAt: new Date(swap.updatedAt),
+    })
+  }
   return swap
 }
 
@@ -88,5 +98,16 @@ export function transitionSwapState(swapId: string, nextStatus: SwapStatusValue)
     updatedAt: new Date().toISOString(),
   }
   swapStore.set(swapId, updated)
+  if (process.env.DATABASE_URL) {
+    void db
+      .update(swapsTable)
+      .set({
+        status: updated.status,
+        restockPoNumber: updated.restockPoNumber,
+        restockEtaHours: updated.restockEtaHours,
+        updatedAt: new Date(updated.updatedAt),
+      })
+      .where(eq(swapsTable.id, swapId))
+  }
   return updated
 }

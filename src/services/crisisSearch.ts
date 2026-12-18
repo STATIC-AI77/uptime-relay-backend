@@ -9,6 +9,8 @@ import type {
 import { RescueTier } from '../../contract/types.ts'
 import { calculateDowntimeEconomics, scoreGhostInventoryConfidence } from '../helpers/economics.ts'
 import { estimateMidcRunnerEtaMinutes, haversineDistanceKm } from '../helpers/geo.ts'
+import { crisisRequests, ghostInventory, skuEquivalents, units } from '../schema.ts'
+import { db } from './db/drizzle.ts'
 import { SEED_GHOST_INVENTORY, SEED_SKU_EQUIVALENTS, SEED_UNITS } from './db/seedData.ts'
 
 function normalizeSku(sku: string): string {
@@ -29,7 +31,15 @@ export async function searchCrisisRescueOptions(
   const oemLeadTimeHours = req.oemLeadTimeHours ?? 72
   const category: PartCategoryValue = req.category ?? 'BEARING'
 
-  const requestingUnit = SEED_UNITS.find((u) => u.id === req.requestingUnitId) ?? SEED_UNITS[0]
+  const allUnits = process.env.DATABASE_URL ? await db.select().from(units) : SEED_UNITS
+  const allGhost = process.env.DATABASE_URL
+    ? await db.select().from(ghostInventory)
+    : SEED_GHOST_INVENTORY
+  const allEquivalents = process.env.DATABASE_URL
+    ? await db.select().from(skuEquivalents)
+    : SEED_SKU_EQUIVALENTS
+
+  const requestingUnit = allUnits.find((u) => u.id === req.requestingUnitId) ?? allUnits[0]
   if (!requestingUnit) {
     throw new Error('No seeded units available')
   }
@@ -47,11 +57,19 @@ export async function searchCrisisRescueOptions(
     resolvedAt: null,
   }
 
+  if (process.env.DATABASE_URL) {
+    await db.insert(crisisRequests).values({
+      ...crisis,
+      createdAt: new Date(crisis.createdAt),
+      resolvedAt: null,
+    })
+  }
+
   const options: RescueOption[] = []
-  const unitMap = new Map(SEED_UNITS.map((u) => [u.id, u]))
+  const unitMap = new Map(allUnits.map((u) => [u.id, u]))
 
   // Tier 1: Exact SKU matches
-  for (const item of SEED_GHOST_INVENTORY) {
+  for (const item of allGhost) {
     if (item.unitId === requestingUnit.id) continue
     if (normalizeSku(item.normalizedSku) !== normalizedQuery) continue
     const unit = unitMap.get(item.unitId)
@@ -100,7 +118,7 @@ export async function searchCrisisRescueOptions(
   }
 
   // Tier 2: Cross-brand equivalent matches
-  const equivalentMatches = SEED_SKU_EQUIVALENTS.filter(
+  const equivalentMatches = allEquivalents.filter(
     (eq) =>
       normalizeSku(eq.primarySku) === normalizedQuery ||
       normalizeSku(eq.equivalentSku) === normalizedQuery
@@ -114,7 +132,7 @@ export async function searchCrisisRescueOptions(
     equivalentSkus.set(targetSku, eq.notes ?? 'Cross-brand drop-in equivalent')
   }
 
-  for (const item of SEED_GHOST_INVENTORY) {
+  for (const item of allGhost) {
     if (item.unitId === requestingUnit.id) continue
     const normItemSku = normalizeSku(item.normalizedSku)
     const eqNote = equivalentSkus.get(normItemSku)
@@ -165,7 +183,7 @@ export async function searchCrisisRescueOptions(
   }
 
   // Tier 3: Local CNC / Rewind fabrication fallback
-  const fabUnits = SEED_UNITS.filter((u) => u.type === 'CNC_WORKSHOP' || u.type === 'REWIND_SHOP')
+  const fabUnits = allUnits.filter((u) => u.type === 'CNC_WORKSHOP' || u.type === 'REWIND_SHOP')
   for (const unit of fabUnits) {
     const distanceKm = haversineDistanceKm(
       requestingUnit.lat,

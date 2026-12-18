@@ -1,7 +1,10 @@
+import { eq } from 'drizzle-orm'
 import { createHmac, randomUUID } from 'node:crypto'
 import { Router, type Request, type Response } from 'express'
 import { RealtimeEvents } from '../../contract/events.ts'
 import type { GatePass } from '../../contract/types.ts'
+import { gatePasses as gatePassesTable } from '../schema.ts'
+import { db } from '../services/db/drizzle.ts'
 import { SEED_UNITS } from '../services/db/seedData.ts'
 import { publishToCrisis, publishToUnit } from '../services/realtime.ts'
 import { swapStore } from '../services/swapStateMachine.ts'
@@ -51,6 +54,14 @@ rgpRouter.post('/swaps/:id/rgp', async (req: Request, res: Response) => {
 
   gatePassStore.set(signatureToken, gatePass)
 
+  if (process.env.DATABASE_URL) {
+    await db.insert(gatePassesTable).values({
+      ...gatePass,
+      issuedAt: new Date(gatePass.issuedAt),
+      verifiedAt: null,
+    })
+  }
+
   await publishToCrisis(swap.crisisId, {
     event: RealtimeEvents.GATE_PASS_ISSUED,
     gatePass,
@@ -79,6 +90,16 @@ rgpRouter.get('/rgp/verify/:token', async (req: Request, res: Response) => {
     verifiedAt,
   }
   gatePassStore.set(token, updated)
+
+  if (process.env.DATABASE_URL) {
+    await db
+      .update(gatePassesTable)
+      .set({
+        status: updated.status,
+        verifiedAt: new Date(verifiedAt),
+      })
+      .where(eq(gatePassesTable.id, updated.id))
+  }
 
   const swap = swapStore.get(updated.swapId)
   if (swap) {

@@ -1,8 +1,11 @@
+import { eq } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
 import { Router, type Request, type Response } from 'express'
 import { z } from 'zod'
 import { RealtimeEvents } from '../../contract/events.ts'
 import type { Ping } from '../../contract/types.ts'
+import { pings as pingsTable } from '../schema.ts'
+import { db } from '../services/db/drizzle.ts'
 import { SEED_UNITS } from '../services/db/seedData.ts'
 import { publishToCrisis, publishToUnit } from '../services/realtime.ts'
 
@@ -57,6 +60,15 @@ pingsRouter.post('/crisis/:id/ping', async (req: Request, res: Response) => {
     pingStore.set(ping.id, ping)
     pings.push(ping)
 
+    if (process.env.DATABASE_URL) {
+      await db.insert(pingsTable).values({
+        ...ping,
+        respondedAt: null,
+        expiresAt: new Date(ping.expiresAt),
+        createdAt: new Date(ping.createdAt),
+      })
+    }
+
     await publishToUnit(targetUnitId, {
       event: RealtimeEvents.PING_RECEIVED,
       ping,
@@ -97,6 +109,17 @@ pingsRouter.post('/pings/:id/respond', async (req: Request, res: Response) => {
     respondedAt: new Date().toISOString(),
   }
   pingStore.set(pingId, updated)
+
+  if (process.env.DATABASE_URL) {
+    await db
+      .update(pingsTable)
+      .set({
+        status: updated.status,
+        verificationPhotoUrl: updated.verificationPhotoUrl,
+        respondedAt: updated.respondedAt ? new Date(updated.respondedAt) : null,
+      })
+      .where(eq(pingsTable.id, pingId))
+  }
 
   const responderUnit = SEED_UNITS.find((u) => u.id === parsed.data.unitId)
   await publishToCrisis(updated.crisisId, {
