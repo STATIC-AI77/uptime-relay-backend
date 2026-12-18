@@ -6,7 +6,37 @@ import { scoreGhostInventoryConfidence } from '../helpers/economics.ts'
 import { logger } from '../helpers/index.ts'
 import { ghostInventory } from '../schema.ts'
 import { db } from '../services/db/drizzle.ts'
-import { SEED_UNITS } from '../services/db/seedData.ts'
+import { SEED_GHOST_INVENTORY, SEED_UNITS } from '../services/db/seedData.ts'
+import { uploadMaterialImage } from '../services/storage.ts'
+
+const manualInventoryStore: GhostInventory[] = []
+
+const createInventorySchema = z.object({
+  unitId: z.string().min(1),
+  sku: z.string().min(1),
+  partName: z.string().min(1),
+  brand: z.string().min(1),
+  category: z.enum([
+    'BEARING',
+    'V_BELT',
+    'PROXIMITY_SENSOR',
+    'SOLENOID_VALVE',
+    'VFD_DRIVE',
+    'HYDRAULIC_VALVE',
+    'OTHER',
+  ]),
+  quantity: z.number().int().positive().default(1),
+  unitPriceInr: z.number().positive(),
+  images: z
+    .array(
+      z.object({
+        base64: z.string().min(1),
+        mimeType: z.string().optional(),
+      })
+    )
+    .max(5)
+    .optional(),
+})
 
 const ingestSchema = z.object({
   unitId: z.string().min(1),
@@ -176,6 +206,88 @@ async function extractWithGemini(params: {
 }
 
 export const inventoryRouter = Router()
+
+/** GET /api/inventory — Browse all available industrial materials across all orgs */
+inventoryRouter.get('/', async (req: Request, res: Response) => {
+  const unitIdFilter = typeof req.query.unitId === 'string' ? req.query.unitId : undefined
+  const categoryFilter = typeof req.query.category === 'string' ? req.query.category : undefined
+
+  const items: GhostInventory[] = process.env.DATABASE_URL
+    ? (await db.select().from(ghostInventory)).map((row) => ({
+        ...row,
+        lastPurchasedAt: row.lastPurchasedAt ? row.lastPurchasedAt.toISOString() : null,
+        createdAt: row.createdAt.toISOString(),
+      }))
+    : [...SEED_GHOST_INVENTORY, ...manualInventoryStore]
+
+  const filtered = items.filter((item) => {
+    if (unitIdFilter && item.unitId !== unitIdFilter) return false
+    if (categoryFilter && item.category !== categoryFilter) return false
+    return true
+  })
+
+  res.status(200).json({ count: filtered.length, items: filtered })
+})
+
+/** POST /api/inventory — Manually list an available industrial material (with optional image) */
+inventoryRouter.post('/', async (req: Request, res: Response) => {
+  const parsed = createInventorySchema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid inventory item payload', details: parsed.error.issues })
+    return
+  }
+
+  const now = new Date().toISOString()
+  const imageUrls: string[] = []
+  if (parsed.data.images && parsed.data.images.length > 0) {
+    for (const img of parsed.data.images) {
+      const url = await uploadMaterialImage({
+        orgId: parsed.data.unitId,
+        itemName: parsed.data.partName,
+        imageBase64: img.base64,
+        contentType: img.mimeType,
+      })
+      imageUrls.push(url)
+    }
+  }
+
+  const item: GhostInventory = {
+    id: `gi_${randomUUID().slice(0, 8)}`,
+    unitId: parsed.data.unitId,
+    sku: parsed.data.sku,
+    normalizedSku: normalizeSku(parsed.data.sku),
+    partName: parsed.data.partName,
+    brand: parsed.data.brand,
+    category: parsed.data.category,
+    estimatedQtyMin: parsed.data.quantity,
+    estimatedQtyMax: parsed.data.quantity,
+    confidenceScore: 0.98,
+    lastPurchasedAt: now,
+    sourceType: 'MANUAL_SEED',
+    rawSnippet: imageUrls.length > 0 ? JSON.stringify(imageUrls) : null,
+    unitPriceInr: parsed.data.unitPriceInr,
+    createdAt: now,
+  }
+
+  manualInventoryStore.push(item)
+
+  if (process.env.DATABASE_URL) {
+    try {
+      await db
+        .insert(ghostInventory)
+        .values({
+          ...item,
+          lastPurchasedAt: new Date(now),
+          createdAt: new Date(now),
+        })
+        .onConflictDoNothing({ target: ghostInventory.id })
+    } catch (err) {
+      logger.warn({ err }, 'Failed to persist manual inventory item to DB')
+    }
+  }
+
+  res.status(201).json({ item, imageUrls })
+})
 
 /** POST /api/inventory/ingest — Ghost Inventory AI extraction with demo-safe fallback */
 inventoryRouter.post('/ingest', async (req: Request, res: Response) => {
