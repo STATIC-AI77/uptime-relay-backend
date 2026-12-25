@@ -398,13 +398,19 @@ export function createSwapRecord(params: {
   }
   swapStore.set(swap.id, swap)
   if (process.env.DATABASE_URL) {
-    void db.insert(swapsTable).values({
-      ...swap,
-      burnInEndsAt: swap.burnInEndsAt ? new Date(swap.burnInEndsAt) : null,
-      deliveredAt: swap.deliveredAt ? new Date(swap.deliveredAt) : null,
-      createdAt: new Date(swap.createdAt),
-      updatedAt: new Date(swap.updatedAt),
-    })
+    void db
+      .insert(swapsTable)
+      .values({
+        ...swap,
+        burnInEndsAt: swap.burnInEndsAt ? new Date(swap.burnInEndsAt) : null,
+        deliveredAt: swap.deliveredAt ? new Date(swap.deliveredAt) : null,
+        createdAt: new Date(swap.createdAt),
+        updatedAt: new Date(swap.updatedAt),
+      })
+      .onConflictDoNothing({ target: swapsTable.id })
+      .catch((err) => {
+        logger.error({ err, swapId: swap.id }, 'Failed to insert swap into Postgres DB')
+      })
   }
   return swap
 }

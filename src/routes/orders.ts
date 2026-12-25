@@ -4,7 +4,8 @@ import { Router, type Request, type Response } from 'express'
 import { z } from 'zod'
 import { RealtimeEvents } from '../../contract/events.ts'
 import { SwapStatus, type EscrowBreakdown } from '../../contract/types.ts'
-import { ghostInventory, units } from '../schema.ts'
+import { crisisRequests, ghostInventory, pings, units } from '../schema.ts'
+import { logger } from '../helpers/index.ts'
 import { db } from '../services/db/drizzle.ts'
 import { SEED_GHOST_INVENTORY, SEED_UNITS } from '../services/db/seedData.ts'
 import { sendBookingEmailToOwner } from '../services/email.ts'
@@ -92,9 +93,48 @@ ordersRouter.post('/', async (req: Request, res: Response) => {
       ? parsed.data.provenanceNote
       : (listing?.provenanceNote ?? null)
 
+  const crisisId = `crs_order_${randomUUID().slice(0, 8)}`
+  const pingId = `png_direct_${randomUUID().slice(0, 8)}`
+
+  if (process.env.DATABASE_URL) {
+    try {
+      await db
+        .insert(crisisRequests)
+        .values({
+          id: crisisId,
+          requestingUnitId: parsed.data.buyerUnitId,
+          requestedSku: parsed.data.sku,
+          partDescription: parsed.data.productName ?? listing?.partName ?? parsed.data.sku,
+          category: listing?.category ?? 'OTHER',
+          hourlyDowntimeCostInr: 25000,
+          oemLeadTimeHours: 72,
+          status: 'RESOLVED',
+        })
+        .onConflictDoNothing({ target: crisisRequests.id })
+      await db
+        .insert(pings)
+        .values({
+          id: pingId,
+          crisisId,
+          targetUnitId: parsed.data.sellerUnitId,
+          sku: parsed.data.sku,
+          tier: parsed.data.tier,
+          bountyInr: Math.max(150, Math.round(parsed.data.partMrpInr * 0.15)),
+          status: 'CONFIRMED',
+          partCondition,
+          provenanceNote,
+          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+          respondedAt: new Date(),
+        })
+        .onConflictDoNothing({ target: pings.id })
+    } catch (err) {
+      logger.error({ err, crisisId, pingId }, 'Failed to insert parent crisis/ping for direct order')
+    }
+  }
+
   let swap = createSwapRecord({
-    crisisId: `crs_order_${randomUUID().slice(0, 8)}`,
-    pingId: `png_direct_${randomUUID().slice(0, 8)}`,
+    crisisId,
+    pingId,
     borrowerUnitId: parsed.data.buyerUnitId,
     lenderUnitId: parsed.data.sellerUnitId,
     sku: parsed.data.sku,
