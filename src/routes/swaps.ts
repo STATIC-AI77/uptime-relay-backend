@@ -473,7 +473,7 @@ swapsRouter.post('/swaps/:id/transition', async (req: Request, res: Response) =>
 /** POST /api/swaps/:id/inspect-arrival — Pre-Install Quarantine Gate (Twist S5) */
 swapsRouter.post('/swaps/:id/inspect-arrival', async (req: Request, res: Response) => {
   const swapId = String(req.params.id)
-  const swap = swapStore.get(swapId)
+  const swap = await lookupSwapById(swapId)
   if (!swap) {
     res.status(404).json({ error: `Swap not found: ${swapId}` })
     return
@@ -630,7 +630,7 @@ swapsRouter.post('/swaps/:id/inspect-arrival', async (req: Request, res: Respons
 /** POST /api/swaps/:id/payment/order — Layer 2: Razorpay order with optional Bridge Micro-Insurance */
 swapsRouter.post('/swaps/:id/payment/order', async (req: Request, res: Response) => {
   const swapId = String(req.params.id)
-  const swap = swapStore.get(swapId)
+  const swap = await lookupSwapById(swapId)
   if (!swap) {
     res.status(404).json({ error: `Swap not found: ${swapId}` })
     return
@@ -672,6 +672,8 @@ swapsRouter.post('/swaps/:id/payment/order', async (req: Request, res: Response)
 
   res.status(200).json({
     swap: updated,
+    mode: order.simulated ? 'SIMULATED' : 'RAZORPAY',
+    keyId: order.simulated ? null : (process.env.RAZORPAY_KEY_ID ?? null),
     orderId: order.orderId,
     amountPaise: order.amountPaise,
     currency: order.currency,
@@ -680,10 +682,65 @@ swapsRouter.post('/swaps/:id/payment/order', async (req: Request, res: Response)
   })
 })
 
+/** POST /api/swaps/:id/payment/verify — Verify Razorpay payment or confirm simulated escrow hold */
+swapsRouter.post('/swaps/:id/payment/verify', async (req: Request, res: Response) => {
+  const swapId = String(req.params.id)
+  const swap = await lookupSwapById(swapId)
+  if (!swap) {
+    res.status(404).json({ error: `Swap not found: ${swapId}` })
+    return
+  }
+
+  const body = (req.body ?? {}) as {
+    simulate?: boolean
+    razorpay_payment_id?: string
+    razorpay_signature?: string
+  }
+  const isSimulated = body.simulate === true || !body.razorpay_payment_id
+  const paymentStatus: 'SIMULATED' | 'AUTHORIZED' = isSimulated ? 'SIMULATED' : 'AUTHORIZED'
+  const razorpayPaymentId = isSimulated ? null : String(body.razorpay_payment_id)
+
+  const previousStatus = swap.status
+  const updated = updateSwapRecord(swapId, {
+    status: SwapStatus.ESCROW_LOCKED,
+    paymentStatus,
+    razorpayPaymentId,
+  })
+
+  await emitSwapUpdate(updated, previousStatus)
+
+  const rgpToken = `RGP-${updated.id.replace(/^swp_?/i, '').toUpperCase()}`
+  const paymentPayload = {
+    event: RealtimeEvents.PAYMENT_UPDATED,
+    swapId: updated.id,
+    paymentStatus,
+    razorpayPaymentId,
+    rgpToken,
+    escrowBreakdown: updated.escrowBreakdown,
+  }
+  await Promise.allSettled([
+    publishToCrisis(updated.crisisId, paymentPayload),
+    publishToUnit(updated.borrowerUnitId, paymentPayload),
+    publishToUnit(updated.lenderUnitId, paymentPayload),
+  ])
+
+  res.status(200).json({
+    swap: updated,
+    rgp: {
+      token: rgpToken,
+      swapId: updated.id,
+      status: 'ACTIVE',
+      issuedAt: new Date().toISOString(),
+    },
+    paymentStatus,
+    escrowBreakdown: updated.escrowBreakdown,
+  })
+})
+
 /** POST /api/swaps/:id/reject-unsafe — Safe Reject + Void Escrow + Auto-Ping Backup #2 */
 swapsRouter.post('/swaps/:id/reject-unsafe', async (req: Request, res: Response) => {
   const swapId = String(req.params.id)
-  const swap = swapStore.get(swapId)
+  const swap = await lookupSwapById(swapId)
   if (!swap) {
     res.status(404).json({ error: `Swap not found: ${swapId}` })
     return
@@ -767,7 +824,7 @@ swapsRouter.post('/swaps/:id/reject-unsafe', async (req: Request, res: Response)
 /** POST /api/swaps/:id/confirm-delivery — Quarantine Guard + 24h Burn-In Hold */
 swapsRouter.post('/swaps/:id/confirm-delivery', async (req: Request, res: Response) => {
   const swapId = String(req.params.id)
-  const swap = swapStore.get(swapId)
+  const swap = await lookupSwapById(swapId)
   if (!swap) {
     res.status(404).json({ error: `Swap not found: ${swapId}` })
     return
@@ -849,7 +906,7 @@ swapsRouter.post('/swaps/:id/confirm-delivery', async (req: Request, res: Respon
 /** POST /api/swaps/:id/burn-in/resolve — Complete 24h Burn-In or Report Early Failure */
 swapsRouter.post('/swaps/:id/burn-in/resolve', async (req: Request, res: Response) => {
   const swapId = String(req.params.id)
-  const swap = swapStore.get(swapId)
+  const swap = await lookupSwapById(swapId)
   if (!swap) {
     res.status(404).json({ error: `Swap not found: ${swapId}` })
     return

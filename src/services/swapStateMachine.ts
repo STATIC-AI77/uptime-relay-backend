@@ -372,7 +372,7 @@ export function createSwapRecord(params: {
     inspectionResult: null,
     burnInStatus: 'NONE',
     burnInEndsAt: null,
-    paymentStatus: params.paymentStatus ?? 'SIMULATED',
+    paymentStatus: params.paymentStatus ?? 'PENDING',
     razorpayPaymentId: params.razorpayPaymentId ?? null,
     razorpayRefundId: null,
     revertMode: null,
