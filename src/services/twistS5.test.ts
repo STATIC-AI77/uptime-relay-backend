@@ -527,4 +527,81 @@ describe('Round 2 Twist S5 — Pre-Install Quarantine, Bridge Mode & 24h Burn-In
     expect(lender.usedListingSuspended).toBe(false)
     expect(lender.bountyWalletBalanceInr).toBe(5000)
   })
+
+  it('POST /api/swaps/:id/cancel: refunds captured Razorpay, notifies buyer & seller, and is idempotent', async () => {
+    const borrower = SEED_UNITS[0]!
+    const lender = SEED_UNITS[1]!
+    let brevoCalls = 0
+    let exotelCalls = 0
+    process.env.BREVO_API_KEY = 'test-brevo-key'
+    process.env.EXOTEL_SID = 'test-sid'
+    process.env.EXOTEL_API_KEY = 'test-key'
+    process.env.EXOTEL_API_TOKEN = 'test-token'
+    process.env.EXOTEL_CALLER_ID = '0801234567'
+    process.env.EXOTEL_FLOW_URL = 'http://my.exotel.com/test-sid/exoml/start_voice/123456'
+
+    const realFetch = globalThis.fetch
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.includes('api.razorpay.com/v1/payments/pay_cancel_1/refund')) {
+        return new Response(JSON.stringify({ id: 'rfnd_cancel_1' }), { status: 200 })
+      }
+      if (url.includes('api.razorpay.com/v1/payments/pay_cancel_1')) {
+        return new Response(JSON.stringify({ id: 'pay_cancel_1', status: 'captured' }), {
+          status: 200,
+        })
+      }
+      if (url.includes('api.brevo.com')) {
+        brevoCalls += 1
+        return new Response(JSON.stringify({ ok: true }), { status: 200 })
+      }
+      if (url.includes('api.exotel.com')) {
+        exotelCalls += 1
+        return new Response(JSON.stringify({ ok: true }), { status: 200 })
+      }
+      return realFetch(input, init)
+    })
+
+    const swapRes = await postJson<{ swap: Swap }>('/api/swaps', {
+      crisisId: 'crs_cancel_1',
+      pingId: 'png_cancel_1',
+      borrowerUnitId: borrower.id,
+      lenderUnitId: lender.id,
+      sku: 'SKF-6205-2RS',
+      tier: 1,
+      partMrpInr: 1450,
+      paymentStatus: 'CAPTURED',
+      razorpayPaymentId: 'pay_cancel_1',
+    })
+    const swap = swapRes.data.swap
+
+    const cancelRes = await postJson<{
+      swap: Swap
+      paymentStatus: string
+      razorpayRefundId: string | null
+      revertMode: string
+      notificationsSent: boolean
+      message: string
+    }>(`/api/swaps/${swap.id}/cancel`, {
+      reason: 'Buyer requested return / cancellation from Billings.',
+    })
+    expect(cancelRes.status).toBe(200)
+    expect(cancelRes.data.swap.status).toBe('CANCELLED')
+    expect(cancelRes.data.paymentStatus).toBe('VOIDED_REFUNDED')
+    expect(cancelRes.data.razorpayRefundId).toBe('rfnd_cancel_1')
+    expect(cancelRes.data.revertMode).toBe('REFUND')
+    expect(cancelRes.data.notificationsSent).toBe(true)
+    expect(brevoCalls).toBe(2)
+    expect(exotelCalls).toBe(2)
+
+    // Repeat cancel is idempotent and does not re-send notifications
+    const repeatRes = await postJson<{
+      paymentStatus: string
+      notificationsSent: boolean
+    }>(`/api/swaps/${swap.id}/cancel`, {})
+    expect(repeatRes.status).toBe(200)
+    expect(repeatRes.data.paymentStatus).toBe('VOIDED_REFUNDED')
+    expect(repeatRes.data.notificationsSent).toBe(false)
+    expect(brevoCalls).toBe(2)
+  })
 })

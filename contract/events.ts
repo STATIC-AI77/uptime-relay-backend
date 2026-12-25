@@ -1,4 +1,4 @@
-import type { GatePass, Ping, Swap, SwapStatusValue } from './types.ts'
+import type { GatePass, PaymentStatus, Ping, Swap, SwapStatusValue } from './types.ts'
 
 /**
  * UptimeRelay — Realtime Event Contract (Supabase Realtime)
@@ -24,6 +24,8 @@ export const RealtimeEvents = {
   GATE_PASS_ISSUED: 'gate_pass.issued',
   // Sent on `crisis:{crisisId}` when security scans QR RGP at the MIDC gate
   GATE_PASS_VERIFIED: 'gate_pass.verified',
+  // Sent on `crisis:{crisisId}`, `unit:{borrowerUnitId}`, and `unit:{lenderUnitId}` on payment changes
+  PAYMENT_UPDATED: 'payment.updated',
 } as const
 
 export type RealtimeEventName = (typeof RealtimeEvents)[keyof typeof RealtimeEvents]
@@ -67,9 +69,18 @@ export interface GatePassVerifiedPayload {
   verifiedAt: string
 }
 
+export interface PaymentUpdatedPayload {
+  event: typeof RealtimeEvents.PAYMENT_UPDATED
+  swapId: string
+  paymentStatus: PaymentStatus
+  razorpayRefundId?: string | null
+  revertMode?: string | null
+}
+
 export type RealtimeEventPayload =
   | PingReceivedPayload
   | PingRespondedPayload
   | SwapStatusChangedPayload
   | GatePassIssuedPayload
   | GatePassVerifiedPayload
+  | PaymentUpdatedPayload

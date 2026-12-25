@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm'
 import { createHash, randomUUID } from 'node:crypto'
 import { Router, type Request, type Response } from 'express'
 import { z } from 'zod'
@@ -11,13 +12,15 @@ import {
   type Swap,
 } from '../../contract/types.ts'
 import { estimateMidcRunnerEtaMinutes, haversineDistanceKm } from '../helpers/geo.ts'
-import { pings as pingsTable } from '../schema.ts'
+import { pings as pingsTable, swaps as swapsTable, units as unitsTable } from '../schema.ts'
 import { runCloudflareVisionJson } from '../services/cloudflareAi.ts'
 import { crisisStore } from '../services/crisisSearch.ts'
 import { db } from '../services/db/drizzle.ts'
 import { SEED_UNITS } from '../services/db/seedData.ts'
 import {
   sendEscrowRevertedEmail,
+  sendOrderCancelledBuyerEmail,
+  sendOrderCancelledSellerEmail,
   sendProvenanceCertificateEmail,
   triggerExotelAlertCall,
 } from '../services/email.ts'
@@ -256,6 +259,195 @@ swapsRouter.post('/swaps', async (req: Request, res: Response) => {
   })
 
   res.status(201).json({ swap })
+})
+
+const cancelSwapSchema = z.object({
+  reason: z.string().trim().min(1).optional(),
+})
+
+async function lookupSwapById(swapId: string): Promise<Swap | null> {
+  const mem = swapStore.get(swapId)
+  if (mem) return mem
+  if (!process.env.DATABASE_URL) return null
+  const rows = await db.select().from(swapsTable).where(eq(swapsTable.id, swapId)).limit(1)
+  const row = rows[0]
+  if (!row) return null
+  const swap: Swap = {
+    id: row.id,
+    crisisId: row.crisisId,
+    pingId: row.pingId,
+    borrowerUnitId: row.borrowerUnitId,
+    lenderUnitId: row.lenderUnitId,
+    sku: row.sku,
+    tier: row.tier as 1 | 2 | 3,
+    partMrpInr: row.partMrpInr,
+    urgencyBountyInr: row.urgencyBountyInr,
+    totalEscrowInr: row.totalEscrowInr,
+    status: row.status,
+    partCondition: row.partCondition,
+    provenanceNote: row.provenanceNote,
+    machineRiskExposureInr: row.machineRiskExposureInr,
+    highMachineRiskWarning: row.highMachineRiskWarning,
+    inspectionStatus: row.inspectionStatus,
+    inspectionResult: row.inspectionResult,
+    burnInStatus: row.burnInStatus,
+    burnInEndsAt: row.burnInEndsAt ? row.burnInEndsAt.toISOString() : null,
+    paymentStatus: row.paymentStatus,
+    razorpayPaymentId: row.razorpayPaymentId,
+    razorpayRefundId: row.razorpayRefundId,
+    revertMode: row.revertMode,
+    bridgeInsuranceOptIn: row.bridgeInsuranceOptIn,
+    bridgeInsuranceFeeInr: row.bridgeInsuranceFeeInr,
+    bridgeCoverCapInr: row.bridgeCoverCapInr,
+    escrowBreakdown: row.escrowBreakdown,
+    misrepresentationPenaltyInr: row.misrepresentationPenaltyInr,
+    damageClaim: row.damageClaim,
+    deliveryOtp: row.deliveryOtp,
+    deliveredAt: row.deliveredAt ? row.deliveredAt.toISOString() : null,
+    restockPoNumber: row.restockPoNumber,
+    restockEtaHours: row.restockEtaHours,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  }
+  swapStore.set(swap.id, swap)
+  return swap
+}
+
+async function lookupUnitById(unitId: string) {
+  if (process.env.DATABASE_URL) {
+    const rows = await db.select().from(unitsTable).where(eq(unitsTable.id, unitId)).limit(1)
+    if (rows[0]) return rows[0]
+  }
+  return SEED_UNITS.find((u) => u.id === unitId) ?? null
+}
+
+/** POST /api/swaps/:id/cancel — Buyer return/cancellation from Billings */
+swapsRouter.post('/swaps/:id/cancel', async (req: Request, res: Response) => {
+  const swapId = String(req.params.id)
+  const swap = await lookupSwapById(swapId)
+  if (!swap) {
+    res.status(404).json({ error: `Swap not found: ${swapId}` })
+    return
+  }
+
+  const parsed = cancelSwapSchema.safeParse(req.body ?? {})
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid cancel payload', details: parsed.error.issues })
+    return
+  }
+
+  if (swap.status === SwapStatus.CANCELLED || swap.paymentStatus === 'VOIDED_REFUNDED') {
+    const existingMode =
+      swap.revertMode === 'REFUNDED'
+        ? 'REFUND'
+        : swap.revertMode === 'AUTH_VOIDED'
+          ? 'AUTH_VOIDED'
+          : 'CANCELLED'
+    res.status(200).json({
+      swap,
+      paymentStatus: swap.paymentStatus,
+      razorpayRefundId: swap.razorpayRefundId ?? null,
+      revertMode: existingMode,
+      notificationsSent: false,
+      message: 'Order already cancelled / refunded.',
+    })
+    return
+  }
+
+  const reason = parsed.data.reason ?? 'Buyer requested return / cancellation from Billings.'
+  const shouldRevert =
+    Boolean(swap.razorpayPaymentId) &&
+    (swap.paymentStatus === 'AUTHORIZED' || swap.paymentStatus === 'CAPTURED')
+
+  const revertResult = shouldRevert
+    ? await revertRazorpayEscrow(swap.razorpayPaymentId, swap.totalEscrowInr, reason, swap.id)
+    : {
+        revertMode: 'SIMULATED_VOID' as const,
+        refundId: swap.razorpayPaymentId ? `rfnd_sim_${swap.id.slice(0, 8)}` : null,
+        amountInr: swap.totalEscrowInr,
+      }
+
+  const responseRevertMode: 'REFUND' | 'AUTH_VOIDED' | 'CANCELLED' =
+    revertResult.revertMode === 'REFUNDED'
+      ? 'REFUND'
+      : revertResult.revertMode === 'AUTH_VOIDED'
+        ? 'AUTH_VOIDED'
+        : 'CANCELLED'
+
+  const previousStatus = swap.status
+  const updated = updateSwapRecord(swapId, {
+    status: SwapStatus.CANCELLED,
+    paymentStatus: 'VOIDED_REFUNDED',
+    razorpayRefundId: revertResult.refundId,
+    revertMode: revertResult.revertMode,
+  })
+
+  await emitSwapUpdate(updated, previousStatus)
+
+  const paymentPayload = {
+    event: RealtimeEvents.PAYMENT_UPDATED,
+    swapId: updated.id,
+    paymentStatus: 'VOIDED_REFUNDED' as const,
+    razorpayRefundId: revertResult.refundId,
+    revertMode: responseRevertMode,
+  }
+  await Promise.allSettled([
+    publishToCrisis(updated.crisisId, paymentPayload),
+    publishToUnit(updated.borrowerUnitId, paymentPayload),
+    publishToUnit(updated.lenderUnitId, paymentPayload),
+  ])
+
+  const [buyerUnit, sellerUnit] = await Promise.all([
+    lookupUnitById(updated.borrowerUnitId),
+    lookupUnitById(updated.lenderUnitId),
+  ])
+  const buyerEmail = buyerUnit?.contactName?.includes('@')
+    ? buyerUnit.contactName
+    : process.env.ALERT_EMAIL || 'ops@uptimerelay.in'
+  const sellerEmail = sellerUnit?.contactName?.includes('@')
+    ? sellerUnit.contactName
+    : process.env.ALERT_EMAIL || 'ops@uptimerelay.in'
+
+  const buyerScript = `UptimeRelay update. Your order for ${updated.sku} is cancelled and your refund of rupees ${updated.totalEscrowInr} has been initiated.`
+  const sellerScript = `UptimeRelay alert. The buyer cancelled or returned the order for ${updated.sku}. Escrow payment has been voided or refunded. Please hold dispatch.`
+
+  void Promise.allSettled([
+    sendOrderCancelledBuyerEmail({
+      toEmail: buyerEmail,
+      toName: buyerUnit?.name ?? updated.borrowerUnitId,
+      swapId: updated.id,
+      sku: updated.sku,
+      amountInr: updated.totalEscrowInr,
+      razorpayRefundId: revertResult.refundId,
+      revertMode: responseRevertMode,
+      reason,
+    }),
+    sendOrderCancelledSellerEmail({
+      toEmail: sellerEmail,
+      toName: sellerUnit?.name ?? updated.lenderUnitId,
+      swapId: updated.id,
+      sku: updated.sku,
+      amountInr: updated.totalEscrowInr,
+      razorpayRefundId: revertResult.refundId,
+      revertMode: responseRevertMode,
+      reason,
+    }),
+    buyerUnit?.contactPhone
+      ? triggerExotelAlertCall({ toPhone: buyerUnit.contactPhone, script: buyerScript })
+      : Promise.resolve(),
+    sellerUnit?.contactPhone
+      ? triggerExotelAlertCall({ toPhone: sellerUnit.contactPhone, script: sellerScript })
+      : Promise.resolve(),
+  ])
+
+  res.status(200).json({
+    swap: updated,
+    paymentStatus: 'VOIDED_REFUNDED',
+    razorpayRefundId: revertResult.refundId,
+    revertMode: responseRevertMode,
+    notificationsSent: true,
+    message: 'Order cancelled. Razorpay refund initiated to buyer & both parties notified.',
+  })
 })
 
 /** POST /api/swaps/:id/transition — Advance swap state machine */

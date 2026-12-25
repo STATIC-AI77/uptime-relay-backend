@@ -239,3 +239,63 @@ export async function sendProvenanceCertificateEmail(params: {
     htmlContent,
   })
 }
+
+export async function sendOrderCancelledBuyerEmail(params: {
+  toEmail: string
+  toName: string
+  swapId: string
+  sku: string
+  amountInr: number
+  razorpayRefundId: string | null
+  revertMode: string
+  reason: string
+}): Promise<void> {
+  const subject = `[ORDER CANCELLED] Refund Initiated — ${params.sku} | UptimeRelay`
+  const htmlContent = `
+    <h2>Order Cancelled — Refund Initiated</h2>
+    <p>Your order <code>${params.swapId}</code> for <strong><code>${params.sku}</code></strong> has been cancelled.</p>
+    <ul>
+      <li><strong>Reason:</strong> ${params.reason}</li>
+      <li><strong>Refund Amount:</strong> ₹${params.amountInr.toLocaleString('en-IN')}</li>
+      <li><strong>Refund Mode:</strong> ${params.revertMode}</li>
+      <li><strong>Razorpay Refund ID:</strong> ${params.razorpayRefundId ?? 'N/A (Auth Hold Voided)'}</li>
+    </ul>
+    <p>The funds will reflect back in your original payment method shortly.</p>
+  `
+  await sendBrevoHtmlEmail({
+    toEmail: params.toEmail,
+    toName: params.toName,
+    subject,
+    htmlContent,
+  })
+}
+
+export async function sendOrderCancelledSellerEmail(params: {
+  toEmail: string
+  toName: string
+  swapId: string
+  sku: string
+  amountInr: number
+  razorpayRefundId: string | null
+  revertMode: string
+  reason: string
+}): Promise<void> {
+  const subject = `[ORDER CANCELLED BY BUYER] Escrow Voided — ${params.sku} | UptimeRelay`
+  const htmlContent = `
+    <h2>Order Cancelled / Returned by Buyer</h2>
+    <p>Order <code>${params.swapId}</code> for <strong><code>${params.sku}</code></strong> was cancelled or returned by the buyer.</p>
+    <ul>
+      <li><strong>Reason:</strong> ${params.reason}</li>
+      <li><strong>Escrow Amount Reverted:</strong> ₹${params.amountInr.toLocaleString('en-IN')}</li>
+      <li><strong>Revert Mode:</strong> ${params.revertMode}</li>
+      <li><strong>Razorpay Refund ID:</strong> ${params.razorpayRefundId ?? 'N/A (Auth Hold Voided)'}</li>
+    </ul>
+    <p>Please hold dispatch or accept return of the part at your MIDC gate.</p>
+  `
+  await sendBrevoHtmlEmail({
+    toEmail: params.toEmail,
+    toName: params.toName,
+    subject,
+    htmlContent,
+  })
+}
