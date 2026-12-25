@@ -34,10 +34,10 @@ export const createRateLimiter = (options: {
   })
 }
 
-// Standard rate limit for regular API operations
+// Standard rate limit for regular API operations (raised for live demo polling; override with RATE_LIMIT_MAX)
 export const standardRateLimit = createRateLimiter({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // 100 requests per 15 minutes
+  max: Number(process.env.RATE_LIMIT_MAX) || 2000, // 2000 requests per 15 minutes
   message: 'Too many requests from this IP, please try again later.',
 })
 

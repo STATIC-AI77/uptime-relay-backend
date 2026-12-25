@@ -1,15 +1,20 @@
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
 import { Router, type Request, type Response } from 'express'
 import { z } from 'zod'
 import { RealtimeEvents } from '../../contract/events.ts'
-import { SwapStatus } from '../../contract/types.ts'
-import { units } from '../schema.ts'
+import { SwapStatus, type EscrowBreakdown } from '../../contract/types.ts'
+import { ghostInventory, units } from '../schema.ts'
 import { db } from '../services/db/drizzle.ts'
-import { SEED_UNITS } from '../services/db/seedData.ts'
+import { SEED_GHOST_INVENTORY, SEED_UNITS } from '../services/db/seedData.ts'
 import { sendBookingEmailToOwner } from '../services/email.ts'
 import { publishToUnit } from '../services/realtime.ts'
-import { createSwapRecord } from '../services/swapStateMachine.ts'
+import {
+  BRIDGE_COVER_CAP_INR,
+  calculateBridgeInsuranceFee,
+  createSwapRecord,
+  updateSwapRecord,
+} from '../services/swapStateMachine.ts'
 
 const createOrderSchema = z.object({
   buyerUnitId: z.string().min(1),
@@ -20,6 +25,10 @@ const createOrderSchema = z.object({
   tier: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(1),
   deliveryEta: z.string().optional(),
   sellerEmail: z.string().email().optional(),
+  listingId: z.string().optional(),
+  partCondition: z.enum(['NEW_WITH_PAPERS', 'USED_NO_PAPERS']).optional(),
+  provenanceNote: z.string().nullable().optional(),
+  machineRiskExposureInr: z.number().nonnegative().optional(),
 })
 
 async function findUnit(unitId: string) {
@@ -28,6 +37,34 @@ async function findUnit(unitId: string) {
     if (rows[0]) return rows[0]
   }
   return SEED_UNITS.find((u) => u.id === unitId)
+}
+
+async function findListing(params: { listingId?: string; sellerUnitId: string; sku: string }) {
+  if (process.env.DATABASE_URL) {
+    if (params.listingId) {
+      const rows = await db
+        .select()
+        .from(ghostInventory)
+        .where(eq(ghostInventory.id, params.listingId))
+        .limit(1)
+      if (rows[0]) return rows[0]
+    }
+    const rows = await db
+      .select()
+      .from(ghostInventory)
+      .where(
+        and(eq(ghostInventory.unitId, params.sellerUnitId), eq(ghostInventory.sku, params.sku))
+      )
+      .limit(1)
+    if (rows[0]) return rows[0]
+  }
+  return (
+    SEED_GHOST_INVENTORY.find((i) => params.listingId && i.id === params.listingId) ??
+    SEED_GHOST_INVENTORY.find(
+      (i) => i.unitId === params.sellerUnitId && i.sku === params.sku
+    ) ??
+    null
+  )
 }
 
 export const ordersRouter = Router()
@@ -44,7 +81,18 @@ ordersRouter.post('/', async (req: Request, res: Response) => {
     return
   }
 
-  const swap = createSwapRecord({
+  const listing = await findListing({
+    listingId: parsed.data.listingId,
+    sellerUnitId: parsed.data.sellerUnitId,
+    sku: parsed.data.sku,
+  })
+  const partCondition = parsed.data.partCondition ?? listing?.partCondition ?? 'NEW_WITH_PAPERS'
+  const provenanceNote =
+    parsed.data.provenanceNote !== undefined
+      ? parsed.data.provenanceNote
+      : (listing?.provenanceNote ?? null)
+
+  let swap = createSwapRecord({
     crisisId: `crs_order_${randomUUID().slice(0, 8)}`,
     pingId: `png_direct_${randomUUID().slice(0, 8)}`,
     borrowerUnitId: parsed.data.buyerUnitId,
@@ -52,7 +100,37 @@ ordersRouter.post('/', async (req: Request, res: Response) => {
     sku: parsed.data.sku,
     tier: parsed.data.tier,
     partMrpInr: parsed.data.partMrpInr,
+    partCondition,
+    provenanceNote,
+    machineRiskExposureInr: parsed.data.machineRiskExposureInr,
   })
+
+  if (partCondition === 'USED_NO_PAPERS') {
+    const bridgeInsuranceFeeInr = calculateBridgeInsuranceFee(swap.partMrpInr)
+    const bridgeCoverCapInr = BRIDGE_COVER_CAP_INR
+    const totalInr = swap.partMrpInr + swap.urgencyBountyInr + bridgeInsuranceFeeInr
+    const escrowBreakdown: EscrowBreakdown = {
+      partMrpInr: swap.partMrpInr,
+      urgencyBountyInr: swap.urgencyBountyInr,
+      bridgeInsuranceOptIn: true,
+      bridgeInsuranceFeeInr,
+      bridgeCoverCapInr,
+      totalInr,
+    }
+    swap = updateSwapRecord(swap.id, {
+      inspectionStatus: 'PENDING_QUARANTINE',
+      inspectionResult: null,
+      burnInStatus: 'NONE',
+      burnInEndsAt: null,
+      bridgeInsuranceOptIn: true,
+      bridgeInsuranceFeeInr,
+      bridgeCoverCapInr,
+      misrepresentationPenaltyInr: 0,
+      damageClaim: null,
+      totalEscrowInr: totalInr,
+      escrowBreakdown,
+    })
+  }
 
   await publishToUnit(swap.lenderUnitId, {
     event: RealtimeEvents.SWAP_STATUS_CHANGED,

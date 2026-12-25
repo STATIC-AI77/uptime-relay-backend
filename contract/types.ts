@@ -66,12 +66,70 @@ export const PingStatus = {
 } as const
 export type PingStatusValue = (typeof PingStatus)[keyof typeof PingStatus]
 
+export type PartCondition = 'NEW_WITH_PAPERS' | 'USED_NO_PAPERS'
+export type InspectionStatus =
+  'NOT_REQUIRED' | 'PENDING_QUARANTINE' | 'PASSED_BRIDGE' | 'REJECTED_UNSAFE'
+export type BurnInStatus = 'NONE' | 'HOLD_24H_ACTIVE' | 'RELEASED_SAFE' | 'FAILED_VOIDED'
+export type PaymentStatus = 'PENDING' | 'AUTHORIZED' | 'CAPTURED' | 'SIMULATED' | 'VOIDED_REFUNDED'
+export type RevertMode = 'REFUNDED' | 'AUTH_VOIDED' | 'SIMULATED_VOID'
+
+export interface DamageClaimPacket {
+  claimId: string
+  status: 'PRE_APPROVED_AUDIT_VERIFIED' | 'UNINSURED_NO_COVER'
+  coverCapInr: number
+  claimedAmountInr: number
+  anchoredProvenanceHash: string | null
+  verifiedChecks: string[]
+  createdAt: string
+}
+
+export interface EscrowBreakdown {
+  partMrpInr: number
+  urgencyBountyInr: number
+  bridgeInsuranceOptIn: boolean
+  bridgeInsuranceFeeInr: number
+  bridgeCoverCapInr: number
+  totalInr: number
+}
+
+export interface InspectionRiskMath {
+  failureProbability: number
+  expectedDamageInr: number
+  downtimeSavedInr: number
+  riskBlocked: boolean
+}
+
+export interface InspectionResult {
+  verdict: 'PASS_BRIDGE' | 'CAUTION_DERATE' | 'REJECT_UNSAFE'
+  visualScore: number // 0-100
+  findings: string[]
+  checklist: {
+    smoothSpin: boolean
+    dimensionsMatch: boolean
+    sealsIntact: boolean
+  }
+  liabilitySignedBy: string
+  inspectedAt: string
+  provenanceCertId: string
+  provenanceHash: string
+  riskMath: InspectionRiskMath
+  deratingAdvisory: {
+    maxLoadPercent: number
+    checkTempEveryHrs: number
+    mandatorySwapOutHrs: number
+    note: string
+  }
+}
+
 export const SwapStatus = {
   OPEN: 'OPEN',
   PINGING: 'PINGING',
   CONFIRMED: 'CONFIRMED',
   ESCROW_LOCKED: 'ESCROW_LOCKED',
   RGP_ISSUED: 'RGP_ISSUED',
+  BRIDGE_ACTIVE: 'BRIDGE_ACTIVE',
+  REJECTED_UNSAFE: 'REJECTED_UNSAFE',
+  DISPUTED_FAILED: 'DISPUTED_FAILED',
   RESTOCK_ORDERED: 'RESTOCK_ORDERED',
   COMPLETED: 'COMPLETED',
   CANCELLED: 'CANCELLED',
@@ -101,8 +159,12 @@ export interface Unit {
   gstin: string
   contactName: string
   contactPhone: string
+  email?: string | null
+  phone?: string | null
   trustScore: number // 0–100
   swapsCompleted: number
+  usedListingSuspended?: boolean
+  bountyWalletBalanceInr?: number
   createdAt: string
 }
 
@@ -121,6 +183,8 @@ export interface GhostInventory {
   sourceType: GhostSourceTypeValue
   rawSnippet: string | null
   unitPriceInr: number
+  partCondition?: PartCondition
+  provenanceNote?: string | null
   createdAt: string
 }
 
@@ -157,6 +221,8 @@ export interface Ping {
   tier: RescueTierValue
   bountyInr: number
   status: PingStatusValue
+  partCondition?: PartCondition
+  provenanceNote?: string | null
   verificationPhotoUrl: string | null
   respondedAt: string | null
   expiresAt: string
@@ -175,6 +241,26 @@ export interface Swap {
   urgencyBountyInr: number // typically 15% of partMrpInr
   totalEscrowInr: number
   status: SwapStatusValue
+  partCondition: PartCondition
+  provenanceNote: string | null
+  machineRiskExposureInr: number
+  highMachineRiskWarning: boolean
+  inspectionStatus: InspectionStatus
+  inspectionResult: InspectionResult | null
+  burnInStatus: BurnInStatus
+  burnInEndsAt: string | null
+  paymentStatus: PaymentStatus
+  razorpayPaymentId: string | null
+  razorpayRefundId?: string | null
+  revertMode?: RevertMode | null
+  bridgeInsuranceOptIn?: boolean
+  bridgeInsuranceFeeInr?: number
+  bridgeCoverCapInr?: number
+  escrowBreakdown?: EscrowBreakdown | null
+  misrepresentationPenaltyInr?: number
+  damageClaim?: DamageClaimPacket | null
+  deliveryOtp: string | null
+  deliveredAt: string | null
   restockPoNumber: string | null
   restockEtaHours: number | null
   createdAt: string
@@ -299,6 +385,8 @@ export interface BroadcastPingResponse {
 export interface RespondToPingRequest {
   unitId: string
   accepted: boolean
+  partCondition?: PartCondition
+  provenanceNote?: string | null
   verificationPhotoUrl?: string
   notes?: string
 }

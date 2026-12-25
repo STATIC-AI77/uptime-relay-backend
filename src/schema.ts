@@ -16,6 +16,11 @@ import {
 import { relations } from 'drizzle-orm/relations'
 import { createInsertSchema, createSelectSchema, createUpdateSchema } from 'drizzle-zod'
 import { z } from 'zod'
+import type {
+  DamageClaimPacket,
+  EscrowBreakdown,
+  InspectionResult,
+} from '../contract/types.ts'
 
 // Validate UUID - direct validator for UUID strings
 export const uuidSchema = z.uuid()
@@ -262,6 +267,8 @@ export const units = pgTable(
     contactPhone: varchar('contact_phone', { length: 32 }).notNull(),
     trustScore: integer('trust_score').default(80).notNull(),
     swapsCompleted: integer('swaps_completed').default(0).notNull(),
+    usedListingSuspended: boolean('used_listing_suspended').default(false).notNull(),
+    bountyWalletBalanceInr: integer('bounty_wallet_balance_inr').default(5000).notNull(),
     createdAt: timestamp('created_at', { precision: 6, withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('units_zone_idx').on(table.zone), index('units_type_idx').on(table.type)]
@@ -298,6 +305,12 @@ export const ghostInventory = pgTable(
     }).notNull(),
     rawSnippet: text('raw_snippet'),
     unitPriceInr: integer('unit_price_inr').notNull(),
+    partCondition: text('part_condition', {
+      enum: ['NEW_WITH_PAPERS', 'USED_NO_PAPERS'],
+    })
+      .default('NEW_WITH_PAPERS')
+      .notNull(),
+    provenanceNote: text('provenance_note'),
     createdAt: timestamp('created_at', { precision: 6, withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -386,6 +399,12 @@ export const pings = pgTable(
     })
       .default('SENT')
       .notNull(),
+    partCondition: text('part_condition', {
+      enum: ['NEW_WITH_PAPERS', 'USED_NO_PAPERS'],
+    })
+      .default('NEW_WITH_PAPERS')
+      .notNull(),
+    provenanceNote: text('provenance_note'),
     verificationPhotoUrl: text('verification_photo_url'),
     respondedAt: timestamp('responded_at', { precision: 6, withTimezone: true }),
     expiresAt: timestamp('expires_at', { precision: 6, withTimezone: true }).notNull(),
@@ -425,6 +444,9 @@ export const swaps = pgTable(
         'CONFIRMED',
         'ESCROW_LOCKED',
         'RGP_ISSUED',
+        'BRIDGE_ACTIVE',
+        'REJECTED_UNSAFE',
+        'DISPUTED_FAILED',
         'RESTOCK_ORDERED',
         'COMPLETED',
         'CANCELLED',
@@ -432,6 +454,44 @@ export const swaps = pgTable(
     })
       .default('CONFIRMED')
       .notNull(),
+    partCondition: text('part_condition', {
+      enum: ['NEW_WITH_PAPERS', 'USED_NO_PAPERS'],
+    })
+      .default('NEW_WITH_PAPERS')
+      .notNull(),
+    provenanceNote: text('provenance_note'),
+    machineRiskExposureInr: integer('machine_risk_exposure_inr').default(2500000).notNull(),
+    highMachineRiskWarning: boolean('high_machine_risk_warning').default(false).notNull(),
+    inspectionStatus: text('inspection_status', {
+      enum: ['NOT_REQUIRED', 'PENDING_QUARANTINE', 'PASSED_BRIDGE', 'REJECTED_UNSAFE'],
+    })
+      .default('NOT_REQUIRED')
+      .notNull(),
+    inspectionResult: jsonb('inspection_result').$type<InspectionResult | null>(),
+    burnInStatus: text('burn_in_status', {
+      enum: ['NONE', 'HOLD_24H_ACTIVE', 'RELEASED_SAFE', 'FAILED_VOIDED'],
+    })
+      .default('NONE')
+      .notNull(),
+    burnInEndsAt: timestamp('burn_in_ends_at', { precision: 6, withTimezone: true }),
+    paymentStatus: text('payment_status', {
+      enum: ['PENDING', 'AUTHORIZED', 'CAPTURED', 'SIMULATED', 'VOIDED_REFUNDED'],
+    })
+      .default('SIMULATED')
+      .notNull(),
+    razorpayPaymentId: text('razorpay_payment_id'),
+    razorpayRefundId: text('razorpay_refund_id'),
+    revertMode: text('revert_mode', {
+      enum: ['REFUNDED', 'AUTH_VOIDED', 'SIMULATED_VOID'],
+    }),
+    bridgeInsuranceOptIn: boolean('bridge_insurance_opt_in').default(false).notNull(),
+    bridgeInsuranceFeeInr: integer('bridge_insurance_fee_inr').default(0).notNull(),
+    bridgeCoverCapInr: integer('bridge_cover_cap_inr').default(0).notNull(),
+    escrowBreakdown: jsonb('escrow_breakdown').$type<EscrowBreakdown | null>(),
+    misrepresentationPenaltyInr: integer('misrepresentation_penalty_inr').default(0).notNull(),
+    damageClaim: jsonb('damage_claim').$type<DamageClaimPacket | null>(),
+    deliveryOtp: varchar('delivery_otp', { length: 16 }),
+    deliveredAt: timestamp('delivered_at', { precision: 6, withTimezone: true }),
     restockPoNumber: text('restock_po_number'),
     restockEtaHours: integer('restock_eta_hours'),
     createdAt: timestamp('created_at', { precision: 6, withTimezone: true }).defaultNow().notNull(),

@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express'
 import { logger } from '../helpers/index.ts'
 import { crisisRequests, gatePasses, pings, swaps } from '../schema.ts'
 import { db } from '../services/db/drizzle.ts'
-import { swapStore } from '../services/swapStateMachine.ts'
+import { resetUnitTrustScores, swapStore } from '../services/swapStateMachine.ts'
 import { pingStore } from './pings.ts'
 import { gatePassStore } from './rgp.ts'
 
@@ -27,6 +27,7 @@ demoRouter.post('/reset', async (req: Request, res: Response) => {
   pingStore.clear()
   swapStore.clear()
   gatePassStore.clear()
+  const restoredUnits = await resetUnitTrustScores()
 
   if (process.env.DATABASE_URL) {
     try {
@@ -46,6 +47,7 @@ demoRouter.post('/reset', async (req: Request, res: Response) => {
       swaps: clearedSwaps,
       gatePasses: clearedGatePasses,
     },
+    restoredTrustScores: restoredUnits,
     timestamp: new Date().toISOString(),
   })
 })

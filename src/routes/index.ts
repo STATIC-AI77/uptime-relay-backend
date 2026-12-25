@@ -1,4 +1,5 @@
 import type { Application } from 'express'
+import { billingsRouter } from './billings.ts'
 import { clusterRouter } from './cluster.ts'
 import { crisisRouter } from './crisis.ts'
 import { demoRouter } from './demo.ts'
@@ -16,6 +17,7 @@ export function routes(app: Application): void {
   app.use('/api/demo', demoRouter)
   app.use('/api/orgs', orgsRouter)
   app.use('/api/orders', ordersRouter)
+  app.use('/api', billingsRouter)
   app.use('/api', pingsRouter)
   app.use('/api', swapsRouter)
   app.use('/api', rgpRouter)

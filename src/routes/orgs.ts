@@ -9,6 +9,8 @@ import { db } from '../services/db/drizzle.ts'
 const ensureOrgSchema = z.object({
   userId: z.string().min(1),
   email: z.string().email().optional(),
+  phone: z.string().min(1).optional(),
+  contactPhone: z.string().min(1).optional(),
   orgName: z.string().min(1).optional(),
   zone: z.enum(['HINGNA_MIDC', 'BUTIBORI_MIDC', 'MIHAN']).optional(),
   type: z.enum(['FACTORY', 'DEALER', 'CNC_WORKSHOP', 'REWIND_SHOP']).optional(),
@@ -30,10 +32,18 @@ orgsRouter.post('/ensure', async (req: Request, res: Response) => {
     return
   }
 
-  const { userId, email, orgName, zone, type } = parsed.data
+  const { userId, email, phone, contactPhone, orgName, zone, type } = parsed.data
+  const resolvedPhone = contactPhone ?? phone ?? '+91-9823000000'
   const existing = userOrgStore.get(userId)
   if (existing) {
-    res.status(200).json({ org: existing, created: false })
+    res.status(200).json({
+      org: {
+        ...existing,
+        email: existing.email ?? (existing.contactName.includes('@') ? existing.contactName : null),
+        phone: existing.phone ?? existing.contactPhone,
+      },
+      created: false,
+    })
     return
   }
 
@@ -50,7 +60,9 @@ orgsRouter.post('/ensure', async (req: Request, res: Response) => {
     lng: 78.9785,
     gstin: '27AAACU0000A1Z5',
     contactName: email ?? userId,
-    contactPhone: '+91-9823000000',
+    contactPhone: resolvedPhone,
+    email: email ?? null,
+    phone: resolvedPhone,
     trustScore: 80,
     swapsCompleted: 0,
     createdAt: new Date().toISOString(),
@@ -63,7 +75,18 @@ orgsRouter.post('/ensure', async (req: Request, res: Response) => {
       await db
         .insert(units)
         .values({
-          ...newOrg,
+          id: newOrg.id,
+          name: newOrg.name,
+          type: newOrg.type,
+          zone: newOrg.zone,
+          address: newOrg.address,
+          lat: newOrg.lat,
+          lng: newOrg.lng,
+          gstin: newOrg.gstin,
+          contactName: newOrg.contactName,
+          contactPhone: newOrg.contactPhone,
+          trustScore: newOrg.trustScore,
+          swapsCompleted: newOrg.swapsCompleted,
           createdAt: new Date(newOrg.createdAt),
         })
         .onConflictDoNothing({ target: units.id })

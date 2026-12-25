@@ -27,6 +27,8 @@ const respondPingBodySchema = z.object({
   status: z.enum(['YES_IN_STOCK', 'UNAVAILABLE']),
   quantity: z.number().int().positive().optional(),
   bountyAccepted: z.boolean().optional(),
+  partCondition: z.enum(['NEW_WITH_PAPERS', 'USED_NO_PAPERS']).optional(),
+  provenanceNote: z.string().nullable().optional(),
   verificationPhotoUrl: z.string().optional(),
 })
 
@@ -79,6 +81,8 @@ pingsRouter.post('/crisis/:id/ping', async (req: Request, res: Response) => {
       tier: parsed.data.tier,
       bountyInr: parsed.data.bountyInr,
       status: 'SENT',
+      partCondition: 'NEW_WITH_PAPERS',
+      provenanceNote: null,
       verificationPhotoUrl: null,
       respondedAt: null,
       expiresAt: expiresAt.toISOString(),
@@ -130,9 +134,16 @@ pingsRouter.post('/pings/:id/respond', async (req: Request, res: Response) => {
   }
 
   const accepted = parsed.data.status === 'YES_IN_STOCK'
+  const partCondition = parsed.data.partCondition ?? existing.partCondition ?? 'NEW_WITH_PAPERS'
+  const provenanceNote =
+    parsed.data.provenanceNote !== undefined
+      ? parsed.data.provenanceNote
+      : (existing.provenanceNote ?? null)
   const updated: Ping = {
     ...existing,
     status: accepted ? 'CONFIRMED' : 'DECLINED',
+    partCondition,
+    provenanceNote,
     verificationPhotoUrl: parsed.data.verificationPhotoUrl ?? existing.verificationPhotoUrl,
     respondedAt: new Date().toISOString(),
   }
@@ -143,6 +154,8 @@ pingsRouter.post('/pings/:id/respond', async (req: Request, res: Response) => {
       .update(pingsTable)
       .set({
         status: updated.status,
+        partCondition: updated.partCondition ?? 'NEW_WITH_PAPERS',
+        provenanceNote: updated.provenanceNote ?? null,
         verificationPhotoUrl: updated.verificationPhotoUrl,
         respondedAt: updated.respondedAt ? new Date(updated.respondedAt) : null,
       })
